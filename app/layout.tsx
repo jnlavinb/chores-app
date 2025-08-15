@@ -1,6 +1,7 @@
+// app/layout.tsx
+
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
-import Link from "next/link"; // Import the Link component
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
@@ -16,18 +17,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={inter.className}>
-        {/* Simple Navigation Bar */}
-        <nav className="p-4 bg-gray-800 text-white flex gap-4">
-          <Link href="/" className="hover:text-yellow-400">Home</Link>
-          <Link href="/login" className="hover:text-yellow-400">Login</Link>
-          <Link href="/signup" className="hover:text-yellow-400">Sign Up</Link>
-          <Link href="/chat" className="hover:text-yellow-400">Chat</Link>
-        </nav>
-        
-        {/* Page content will be rendered here */}
-        {children}
+    <html lang="en" className="h-full">
+      {/* The body is now a flex container that takes up the full screen height */}
+      <body className={`${inter.className} flex flex-col h-screen`}>
+        {/* The main content area will now grow to fill all available space */}
+        <main className="flex-grow">
+          {children}
+        </main>
       </body>
     </html>
   );
