@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  # Servicio del Backend (FastAPI)
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/mydatabase
+    depends_on:
+      - db
+
+  # Servicio del Frontend (Next.js)
+  frontend:
+    build:
+      context: ./frontend
+      target: runner # Usamos la etapa final del Dockerfile multi-etapa
+    ports:
+      - "3000:3000"
+    # Para desarrollo, podemos montar el volumen para tener hot-reloading
+    # Pero para este ejemplo, lo dejaremos como en producción para ser consistentes.
+    # volumes:
+    #   - ./frontend:/app
+    #   - /app/node_modules
+    #   - /app/.next
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+
+  # Servicio de la Base de Datos (PostgreSQL)
+  db:
+    image: postgres:13-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=mydatabase
+    ports:
+      - "5432:5432"
+
+volumes:
+  postgres_data:
