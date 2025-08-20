@@ -33,7 +33,7 @@ Follow these steps to set up the complete development environment on your local 
 
 1.  **Clone the repository:**
     ```bash
-    git clone <YOUR-REPOSITORY-URL>
+    git clone https://github.com/naftalanga/chores-app
     cd chore-app
     ```
 
