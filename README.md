@@ -56,7 +56,7 @@ Follow these steps to set up the complete development environment on your local 
 3.  **Launch the containers:**
     From the project root, run the following command. The first time may take a few minutes while the Docker images are being built.
     ```bash
-    sudo docker compose up --build
+    sudo docker-compose up --build
     ```
 
 4.  **Ready!**
