@@ -1,3 +1,10 @@
 fastapi
 uvicorn[standard]
 pydantic
+
+# ORM and Database
+sqlalchemy
+psycopg2-binary
+
+# Password Hashing
+passlib[bcrypt]
