@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shared Tasks Manager (House Chores) 🚀
 
-## Getting Started
+An intelligent assistant to organize household chores, reduce conflict, and bring harmony back to your home.
 
-First, run the development server:
+## Project Vision
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+This project is a smart web-based platform that helps families and roommates manage household chores collaboratively. The long-term vision is to create an "AI Chore Coach" that offers proactive advice and adapts to each household's unique lifestyle to improve routines and family dynamics.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Architecture & Tech Stack 🛠️
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+This project is built as a **modular monolith** within a **monorepo**, clearly separating frontend and backend responsibilities.
 
-## Learn More
+* **Frontend**: Next.js (React & TypeScript)
+* **Backend**: FastAPI (Python)
+* **Database**: PostgreSQL
+* **Development Environment**: Docker & Docker Compose
+* **AI**: To be defined
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Getting Started (Local Development)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Follow these steps to set up the complete development environment on your local machine.
 
-## Deploy on Vercel
+### Prerequisites
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+* [Docker](https://www.docker.com/get-started/) installed and running.
+* Docker Compose (usually included with Docker Desktop).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Installation Steps
+
+1.  **Clone the repository:**
+    ```bash
+    git clone https://github.com/naftalanga/chores-app
+    cd chore-app
+    ```
+
+2.  **Create the environment variables file:**
+    Create a file named `.env` in the project root and copy the contents from an `.env.example` file if available.
+
+    ```env
+    # PostgreSQL Credentials
+    POSTGRES_USER=user
+    POSTGRES_PASSWORD=password
+    POSTGRES_DB=mydatabase
+
+    # Backend Configuration
+    DATABASE_URL=postgresql://user:password@db:5432/mydatabase
+
+    # Frontend Configuration
+    NEXT_PUBLIC_API_URL=http://localhost:8000
+    ```
+
+3.  **Launch the containers:**
+    From the project root, run the following command. The first time may take a few minutes while the Docker images are being built.
+    ```bash
+    sudo docker compose up --build
+    ```
+
+4.  **Ready!**
+    Once the services are running, you can access them at:
+    * 🌐 **Frontend (Next.js):** `http://localhost:3000`
+    * ⚙️ **Backend (FastAPI):** `http://localhost:8000`
