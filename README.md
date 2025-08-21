@@ -8,7 +8,7 @@ This project is a smart web-based platform that helps families and roommates man
 
 ---
 
-## Architecture & Tech Stack 🛠️
+## 🛠️ Architecture & Tech Stack
 
 This project is built as a **modular monolith** within a **monorepo**, clearly separating frontend and backend responsibilities.
 
@@ -16,8 +16,33 @@ This project is built as a **modular monolith** within a **monorepo**, clearly s
 * **Backend**: FastAPI (Python)
 * **Database**: PostgreSQL
 * **Development Environment**: Docker & Docker Compose
-* **AI**: To be defined
+* **AI / Logic**: Custom layered architecture (see details below)
 
+---
+
+## 🧠 Conversational Logic Architecture
+
+This project utilizes a layered conversational architecture to ensure efficiency, control costs, and provide a responsive user experience. Instead of calling an advanced LLM for every user message, requests are processed through a multi-step routing system.
+
+The flow of a user's message is as follows:
+
+```mermaid
+graph TD
+    A[User sends message] --> B{Layer 1: Is it a simple command?};
+    B -- Yes --> C[Execute Rule-Based Action];
+    B -- No --> D{Layer 2: Is it a DB query?};
+    D -- Yes --> E[Query Database Directly];
+    D -- No --> F[Intent Classifier Engine];
+    F --> G{Is intent IN_SCOPE?};
+    G -- No (OUT_OF_SCOPE) --> H[Return Pre-defined Response];
+    G -- Yes --> I[Layer 3: Call Advanced LLM];
+    I --> J[Process LLM response & update DB];
+    C --> K[Format Response];
+    E --> K;
+    H --> Z[End];
+    J --> K;
+    K --> L[Send Response to User];
+```
 ---
 
 ## Getting Started (Local Development)
