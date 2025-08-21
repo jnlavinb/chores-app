@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Date
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
@@ -27,3 +27,21 @@ class User(Base):
 
     # Define la relación: Un usuario pertenece a una familia
     family = relationship("Family", back_populates="users")
+
+class Chore(Base):
+    __tablename__ = "chores"
+
+    id = Column(Integer, primary_key=True, index=True)
+    description = Column(Text, nullable=False)
+    status = Column(String, default="pending")  # e.g., 'pending', 'completed'
+    due_date = Column(Date, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    # Foreign Keys para las relaciones
+    family_id = Column(Integer, ForeignKey("families.id"))
+    assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    # Definimos las relaciones para que SQLAlchemy las entienda
+    family = relationship("Family")
+    assignee = relationship("User")

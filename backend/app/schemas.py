@@ -19,3 +19,23 @@ class User(BaseModel):
 
     class Config:
         orm_mode = True # Permite que Pydantic lea datos de objetos ORM
+
+# Schema para la creación de una tarea (lo que la API recibe)
+class ChoreCreate(BaseModel):
+    description: str
+    due_date: Optional[datetime.date] = None
+    assignee_id: Optional[int] = None
+
+# Schema para leer/devolver una tarea (lo que la API envía)
+class Chore(BaseModel):
+    id: int
+    description: str
+    status: str
+    due_date: Optional[datetime.date] = None
+    family_id: int
+    assignee_id: Optional[int] = None
+    created_at: datetime.datetime
+    updated_at: Optional[datetime.datetime] = None
+
+    class Config:
+        orm_mode = True # Permite que Pydantic lea datos de objetos ORM
