@@ -11,23 +11,20 @@ services:
     environment:
       - DATABASE_URL=postgresql://user:password@db:5432/mydatabase
     depends_on:
-      - db
+      db: 
+        condition: service_healthy 
 
   # Servicio del Frontend (Next.js)
   frontend:
     build:
       context: ./frontend
-      target: runner # Usamos la etapa final del Dockerfile multi-etapa
+      target: runner
     ports:
       - "3000:3000"
-    # Para desarrollo, podemos montar el volumen para tener hot-reloading
-    # Pero para este ejemplo, lo dejaremos como en producción para ser consistentes.
-    # volumes:
-    #   - ./frontend:/app
-    #   - /app/node_modules
-    #   - /app/.next
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on: # Es buena práctica que el frontend también espere al backend
+      - backend
 
   # Servicio de la Base de Datos (PostgreSQL)
   db:
@@ -40,6 +37,11 @@ services:
       - POSTGRES_DB=mydatabase
     ports:
       - "5432:5432"
+    healthcheck: 
+      test: ["CMD-SHELL", "pg_isready -U user -d mydatabase"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:

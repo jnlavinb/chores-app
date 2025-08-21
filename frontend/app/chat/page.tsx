@@ -11,17 +11,32 @@ interface Message {
 }
 
 export default function ChatPage() {
-  // ... your state and functions ...
+  const router = useRouter();
+  const [isLoading, setIsLoading] = useState(true); // 1. Empezamos en estado de carga
+
+  // --- Lógica de Protección de Ruta (Mejorada) ---
+  useEffect(() => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      // Si no hay token, redirige al login
+      router.push('/login');
+    } else {
+      // Si hay un token, dejamos de cargar y permitimos que la página se renderice
+      setIsLoading(false); // 2. El usuario está autenticado, dejamos de cargar
+    }
+  }, [router]);
+
   const [messages, setMessages] = useState<Message[]>([
     { text: 'Hello! I am your personal assistant. How can we organize your home today?', sender: 'agent' },
   ]);
   const [inputValue, setInputValue] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const router = useRouter();
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (!isLoading) { // Solo hacemos scroll si no estamos cargando
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, isLoading]);
 
   const handleSendMessage = (event: React.FormEvent) => {
     event.preventDefault();
@@ -32,10 +47,16 @@ export default function ChatPage() {
   };
 
   const handleLogout = () => {
-    console.log('Logging out...');
+    localStorage.removeItem('accessToken');
     router.push('/');
   };
 
+  // 3. Mientras isLoading es true, no renderizamos nada (o un spinner)
+  if (isLoading) {
+    return null; // O podrías poner un componente de carga: <p>Loading...</p>
+  }
+
+  // 4. Si no estamos cargando, significa que el usuario está autenticado y podemos mostrar el chat
   return (
     <div className="flex flex-col h-full bg-white">
       <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
