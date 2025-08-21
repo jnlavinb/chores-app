@@ -39,3 +39,10 @@ class Chore(BaseModel):
 
     class Config:
         orm_mode = True # Permite que Pydantic lea datos de objetos ORM
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+class TokenData(BaseModel):
+    email: Optional[str] = None

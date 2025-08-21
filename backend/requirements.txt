@@ -8,3 +8,7 @@ psycopg2-binary
 
 # Password Hashing
 passlib[bcrypt]
+
+# JWT and Security
+python-jose[cryptography]
+python-multipart
