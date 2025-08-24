@@ -1,12 +1,11 @@
 // app/chat/page.tsx
 "use client";
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { User, Family } from '../models/family'; // Import both models
-import { getFamily } from '@/app/services/api'; // Import the new api function
-
+import { User, Family } from '../models/family';
+import { getFamily, updateFamilyDescription } from '../services/api';
 
 interface Message {
   text: string;
@@ -17,12 +16,11 @@ export default function ChatPage() {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [family, setFamily] = useState<Family | null>(null); // State for family data
-  const [messages, setMessages] = useState<Message[]>([]); // Initialize with empty messages
+  const [family, setFamily] = useState<Family | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  // --- API Function to get current user ---
   const fetchCurrentUser = async (token: string) => {
     try {
       const response = await fetch('http://localhost:8000/users/me/', {
@@ -31,7 +29,7 @@ export default function ChatPage() {
       if (!response.ok) throw new Error('Failed to fetch user');
       const userData: User = await response.json();
       setCurrentUser(userData);
-      return userData; // Return user data for chaining
+      return userData;
     } catch (error) {
       console.error(error);
       localStorage.removeItem('accessToken');
@@ -40,21 +38,18 @@ export default function ChatPage() {
     }
   };
 
-  // --- Main useEffect for Authentication and Data Fetching ---
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
       router.push('/login');
       return;
     }
-
     const initialize = async () => {
       const user = await fetchCurrentUser(token);
       if (user) {
         try {
           const familyData = await getFamily(user.family_id, token);
           setFamily(familyData);
-          // --- Onboarding Logic ---
           if (!familyData.description) {
             setMessages([
               { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
@@ -66,12 +61,10 @@ export default function ChatPage() {
           }
         } catch (error) {
           console.error(error);
-          setMessages([{ text: 'Sorry, I had trouble loading your family information.', sender: 'agent' }]);
         }
       }
       setIsLoading(false);
     };
-
     initialize();
   }, [router]);
 
@@ -81,13 +74,33 @@ export default function ChatPage() {
     }
   }, [messages, isLoading]);
 
-  const handleSendMessage = (event: React.FormEvent) => {
+  const handleSendMessage = async (event: FormEvent) => {
     event.preventDefault();
-    if (inputValue.trim() === '') return;
+    if (inputValue.trim() === '' || !currentUser || !family) return;
+
     const userMessage: Message = { text: inputValue, sender: 'user' };
-    setMessages([...messages, userMessage]);
+    setMessages(prevMessages => [...prevMessages, userMessage]);
+    const currentInput = inputValue;
     setInputValue('');
-    // TODO: Add logic to handle the user's response to the onboarding question
+
+    const token = localStorage.getItem('accessToken');
+    if (!family.description && token) {
+      try {
+        const updatedFamily = await updateFamilyDescription(family.id, currentInput, token);
+        setFamily(updatedFamily);
+        const agentMessage: Message = { 
+          text: "Great, thank you! I've saved that. Now, who are the members of your family? (You can list them separated by commas)", 
+          sender: 'agent' 
+        };
+        setMessages(prevMessages => [...prevMessages, userMessage, agentMessage]);
+      } catch (error) {
+        console.error(error);
+        const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, userMessage, errorMessage]);
+      }
+    } else {
+      console.log("Regular message sent:", currentInput);
+    }
   };
 
   const handleLogout = () => {
