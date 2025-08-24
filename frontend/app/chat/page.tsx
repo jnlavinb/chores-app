@@ -4,6 +4,9 @@
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { User, Family } from '../models/family'; // Import both models
+import { getFamily } from '@/app/services/api'; // Import the new api function
+
 
 interface Message {
   text: string;
@@ -12,28 +15,68 @@ interface Message {
 
 export default function ChatPage() {
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true); // 1. Empezamos en estado de carga
-
-  // --- Lógica de Protección de Ruta (Mejorada) ---
-  useEffect(() => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      // Si no hay token, redirige al login
-      router.push('/login');
-    } else {
-      // Si hay un token, dejamos de cargar y permitimos que la página se renderice
-      setIsLoading(false); // 2. El usuario está autenticado, dejamos de cargar
-    }
-  }, [router]);
-
-  const [messages, setMessages] = useState<Message[]>([
-    { text: 'Hello! I am your personal assistant. How can we organize your home today?', sender: 'agent' },
-  ]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [family, setFamily] = useState<Family | null>(null); // State for family data
+  const [messages, setMessages] = useState<Message[]>([]); // Initialize with empty messages
   const [inputValue, setInputValue] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // --- API Function to get current user ---
+  const fetchCurrentUser = async (token: string) => {
+    try {
+      const response = await fetch('http://localhost:8000/users/me/', {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error('Failed to fetch user');
+      const userData: User = await response.json();
+      setCurrentUser(userData);
+      return userData; // Return user data for chaining
+    } catch (error) {
+      console.error(error);
+      localStorage.removeItem('accessToken');
+      router.push('/login');
+      return null;
+    }
+  };
+
+  // --- Main useEffect for Authentication and Data Fetching ---
   useEffect(() => {
-    if (!isLoading) { // Solo hacemos scroll si no estamos cargando
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+
+    const initialize = async () => {
+      const user = await fetchCurrentUser(token);
+      if (user) {
+        try {
+          const familyData = await getFamily(user.family_id, token);
+          setFamily(familyData);
+          // --- Onboarding Logic ---
+          if (!familyData.description) {
+            setMessages([
+              { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
+            ]);
+          } else {
+            setMessages([
+              { text: 'Hello! How can we organize your home today?', sender: 'agent' }
+            ]);
+          }
+        } catch (error) {
+          console.error(error);
+          setMessages([{ text: 'Sorry, I had trouble loading your family information.', sender: 'agent' }]);
+        }
+      }
+      setIsLoading(false);
+    };
+
+    initialize();
+  }, [router]);
+
+  useEffect(() => {
+    if (!isLoading) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isLoading]);
@@ -44,6 +87,7 @@ export default function ChatPage() {
     const userMessage: Message = { text: inputValue, sender: 'user' };
     setMessages([...messages, userMessage]);
     setInputValue('');
+    // TODO: Add logic to handle the user's response to the onboarding question
   };
 
   const handleLogout = () => {
@@ -51,22 +95,23 @@ export default function ChatPage() {
     router.push('/');
   };
 
-  // 3. Mientras isLoading es true, no renderizamos nada (o un spinner)
   if (isLoading) {
-    return null; // O podrías poner un componente de carga: <p>Loading...</p>
+    return <p className="text-center p-8">Loading...</p>;
   }
 
-  // 4. Si no estamos cargando, significa que el usuario está autenticado y podemos mostrar el chat
   return (
     <div className="flex flex-col h-full bg-white">
       <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
         <Link href="/" className="text-xl font-bold">LOGO</Link>
-        <button 
-          onClick={handleLogout}
-          className="flex items-center gap-2 px-4 py-2 rounded-md hover:bg-yellow-500 transition-colors"
-        >
-          <span>Logout</span>
-        </button>
+        <div className="flex items-center gap-4">
+          <span className="font-medium">Welcome, {currentUser?.name}!</span>
+          <button 
+            onClick={handleLogout}
+            className="flex items-center gap-2 px-4 py-2 rounded-md hover:bg-yellow-500 transition-colors"
+          >
+            <span>Logout</span>
+          </button>
+        </div>
       </header>
       
       <main className="flex-grow p-6 overflow-y-auto">
