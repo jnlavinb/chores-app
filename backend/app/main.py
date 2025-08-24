@@ -7,7 +7,7 @@ from jose import jwt, JWTError
 # Importa el middleware de CORS
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import models, schemas, auth
+from . import models, schemas, auth, crud
 from .database import SessionLocal, engine
 
 models.Base.metadata.create_all(bind=engine)
@@ -63,6 +63,35 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 @app.get("/")
 def read_root():
     return {"Status": "API is running"}
+
+@app.get("/families/{family_id}", response_model=schemas.Family)
+def read_family(family_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    # Security check: Ensure the user belongs to the family they are trying to access
+    if current_user.family_id != family_id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this family")
+    
+    db_family = crud.get_family(db, family_id=family_id)
+    if db_family is None:
+        raise HTTPException(status_code=404, detail="Family not found")
+    return db_family
+
+@app.put("/families/{family_id}", response_model=schemas.Family)
+def update_family_details(
+    family_id: int, 
+    family: schemas.FamilyUpdate, 
+    db: Session = Depends(get_db), 
+    current_user: models.User = Depends(get_current_user)
+):
+    # Ensure the user is updating their own family's details
+    if current_user.family_id != family_id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this family")
+    
+    db_family = crud.update_family(db=db, family_id=family_id, family=family)
+    if db_family is None:
+        raise HTTPException(status_code=404, detail="Family not found")
+        
+    return db_family
+
 
 @app.post("/token", response_model=schemas.Token)
 def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):

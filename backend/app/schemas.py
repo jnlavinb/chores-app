@@ -46,3 +46,24 @@ class Token(BaseModel):
 
 class TokenData(BaseModel):
     email: Optional[str] = None
+
+# --- New Schemas for Family ---
+
+class FamilyBase(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+class FamilyCreate(FamilyBase):
+    pass
+
+class FamilyUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+class Family(FamilyBase):
+    id: int
+    created_at: datetime.datetime
+    users: list[User] = []
+
+    class Config:
+        from_attributes = True
