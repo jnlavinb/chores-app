@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
-import { getFamily, updateFamilyDescription, addFamilyMembers } from '../services/api';
+import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing } from '../services/api';
 
 interface Message {
   text: string;
@@ -38,6 +38,47 @@ export default function ChatPage() {
       return null;
     }
   };
+
+    useEffect(() => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+    const initialize = async () => {
+      const user = await fetchCurrentUser(token);
+      if (user) {
+        try {
+          const familyData = await getFamily(user.family_id, token);
+          setFamily(familyData);
+
+          // Check for onboarding or daily briefing
+          if (!familyData.description) {
+            setMessages([
+              { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
+            ]);
+            setOnboardingStep('description');
+          } else {
+            const chores = await getTodayBriefing(token);
+            if (chores.length > 0) {
+              const choreText = chores.map(c => `- ${c.description}`).join('\n');
+              setMessages([
+                { text: `Good morning, ${user.name}! Here are your main tasks for today:\n${choreText}`, sender: 'agent' }
+              ]);
+            } else {
+              setMessages([
+                { text: 'Hello! How can we organize your home today?', sender: 'agent' }
+              ]);
+            }
+          }
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      setIsLoading(false);
+    };
+    initialize();
+  }, [router]);
 
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
@@ -153,7 +194,9 @@ export default function ChatPage() {
         <div className="flex flex-col gap-4">
           {messages.map((msg, index) => (
             <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <p className={`max-w-xs md:max-w-md lg:max-w-lg px-4 py-2 rounded-2xl break-words ${
+
+
+              <p className={`max-w-xs md:max-w-md lg:max-w-lg px-4 py-2 rounded-2xl break-words whitespace-pre-wrap ${
                   msg.sender === 'user'
                     ? 'bg-blue-500 text-white'
                     : 'bg-gray-200 text-gray-800'

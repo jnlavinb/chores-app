@@ -148,3 +148,13 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
 @app.get("/users/me/", response_model=schemas.User)
 def read_users_me(current_user: models.User = Depends(get_current_user)):
     return current_user
+
+@app.get("/users/me/today-briefing", response_model=List[schemas.Chore])
+def get_today_briefing(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Gets the list of chores due today for the current user.
+    """
+    return crud.get_chores_for_user_today(db=db, user_id=current_user.id)

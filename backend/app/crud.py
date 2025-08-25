@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 from . import models, schemas
 from passlib.context import CryptContext
+from datetime import date
 
 # Configuration for password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -90,3 +91,13 @@ def create_family_member(db: Session, member: schemas.MemberCreate, family_id: i
     db.refresh(db_user)
     return db_user
 
+def get_chores_for_user_today(db: Session, user_id: int):
+    """
+    Gets all chores assigned to a user that are due today.
+    """
+    today = date.today()
+    return db.query(models.Chore).filter(
+        models.Chore.assignee_id == user_id,
+        models.Chore.due_date == today,
+        models.Chore.status == "pending"
+    ).all()

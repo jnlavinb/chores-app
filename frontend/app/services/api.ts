@@ -1,6 +1,7 @@
 // frontend/app/services/api.ts
 
 import { Family, User } from '../models/family';
+import { Chore } from '@/app/models/chore';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -55,6 +56,20 @@ export const addFamilyMembers = async (
 
   if (!response.ok) {
     throw new Error('Failed to add family members');
+  }
+
+  return response.json();
+};
+
+export const getTodayBriefing = async (token: string): Promise<Chore[]> => {
+  const response = await fetch(`${API_URL}/users/me/today-briefing`, {
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch today\'s briefing');
   }
 
   return response.json();
