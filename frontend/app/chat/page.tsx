@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
-import { getFamily, updateFamilyDescription } from '../services/api';
+import { getFamily, updateFamilyDescription, addFamilyMembers } from '../services/api';
 
 interface Message {
   text: string;
@@ -19,6 +19,7 @@ export default function ChatPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
+  const [onboardingStep, setOnboardingStep] = useState<'description' | 'members' | 'done'>('done');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const fetchCurrentUser = async (token: string) => {
@@ -54,6 +55,7 @@ export default function ChatPage() {
             setMessages([
               { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
             ]);
+            setOnboardingStep('description');
           } else {
             setMessages([
               { text: 'Hello! How can we organize your home today?', sender: 'agent' }
@@ -84,7 +86,9 @@ export default function ChatPage() {
     setInputValue('');
 
     const token = localStorage.getItem('accessToken');
-    if (!family.description && token) {
+    if (!token) return;
+
+    if (onboardingStep === 'description') {
       try {
         const updatedFamily = await updateFamilyDescription(family.id, currentInput, token);
         setFamily(updatedFamily);
@@ -93,13 +97,31 @@ export default function ChatPage() {
           sender: 'agent' 
         };
         setMessages(prevMessages => [...prevMessages, userMessage, agentMessage]);
+        setOnboardingStep('members');
       } catch (error) {
         console.error(error);
         const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
         setMessages(prevMessages => [...prevMessages, userMessage, errorMessage]);
       }
+    } else if (onboardingStep === 'members') {
+      const memberNames = currentInput.split(',').map(name => name.trim());
+      const members = memberNames.map(name => ({ name }));
+      try {
+        await addFamilyMembers(family.id, members, token);
+        const agentMessage: Message = { 
+          text: "Perfect! I've added everyone. Now you can start assigning chores. How can I help you today?", 
+          sender: 'agent' 
+        };
+        setMessages(prevMessages => [...prevMessages, userMessage, agentMessage]);
+        setOnboardingStep('done');
+      } catch (error) {
+        console.error(error);
+        const errorMessage: Message = { text: "Sorry, I had trouble adding your family members. Please try again.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, userMessage, errorMessage]);
+      }
     } else {
       console.log("Regular message sent:", currentInput);
+      // Here you would handle regular chat messages
     }
   };
 

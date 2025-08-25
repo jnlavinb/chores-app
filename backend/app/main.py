@@ -3,8 +3,9 @@ from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from datetime import timedelta
 from jose import jwt, JWTError
+from typing import List
 
-# Importa el middleware de CORS
+# Import the CORS middleware
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import models, schemas, auth, crud
@@ -14,7 +15,7 @@ models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-# --- Configuración de CORS ---
+# --- CORS Configuration ---
 origins = [
     "http://localhost:3000",
 ]
@@ -27,7 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Dependencias ---
+# --- Dependencies ---
 
 def get_db():
     db = SessionLocal()
@@ -92,6 +93,21 @@ def update_family_details(
         
     return db_family
 
+@app.post("/families/{family_id}/members", response_model=List[schemas.User])
+def add_family_members(
+    family_id: int,
+    members: List[schemas.MemberCreate],
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    if current_user.family_id != family_id:
+        raise HTTPException(status_code=403, detail="Not authorized to add members to this family")
+
+    created_users = []
+    for member in members:
+        created_user = crud.create_family_member(db=db, member=member, family_id=family_id)
+        created_users.append(created_user)
+    return created_users
 
 @app.post("/token", response_model=schemas.Token)
 def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):

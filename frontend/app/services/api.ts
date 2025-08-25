@@ -1,6 +1,6 @@
 // frontend/app/services/api.ts
 
-import { Family } from '../models/family';
+import { Family, User } from '../models/family';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -34,6 +34,27 @@ export const updateFamilyDescription = async (
 
   if (!response.ok) {
     throw new Error('Failed to update family description');
+  }
+
+  return response.json();
+};
+
+export const addFamilyMembers = async (
+  familyId: number,
+  members: { name: string }[],
+  token: string
+): Promise<User[]> => {
+  const response = await fetch(`${API_URL}/families/${familyId}/members`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify(members),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to add family members');
   }
 
   return response.json();

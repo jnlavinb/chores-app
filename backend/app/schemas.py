@@ -1,15 +1,15 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 import datetime
 
-# Schema para la creación de un usuario (lo que la API recibe)
+# Schema for creating a user (what the API receives)
 class UserCreate(BaseModel):
     name: str
     email: str
     password: str
 
-# Schema para leer/devolver un usuario (lo que la API envía)
-# No incluimos la contraseña aquí por seguridad.
+# Schema for reading/returning a user (what the API sends)
+# We don't include the password here for security.
 class User(BaseModel):
     id: int
     name: str
@@ -18,15 +18,15 @@ class User(BaseModel):
     created_at: datetime.datetime
 
     class Config:
-        from_attributes = True # Permite que Pydantic lea datos de objetos ORM
+        from_attributes = True # Allows Pydantic to read data from ORM objects
 
-# Schema para la creación de una tarea (lo que la API recibe)
+# Schema for creating a chore (what the API receives)
 class ChoreCreate(BaseModel):
     description: str
     due_date: Optional[datetime.date] = None
     assignee_id: Optional[int] = None
 
-# Schema para leer/devolver una tarea (lo que la API envía)
+# Schema for reading/returning a chore (what the API sends)
 class Chore(BaseModel):
     id: int
     description: str
@@ -38,7 +38,7 @@ class Chore(BaseModel):
     updated_at: Optional[datetime.datetime] = None
 
     class Config:
-        from_attributes = True # Permite que Pydantic lea datos de objetos ORM
+        from_attributes = True # Allows Pydantic to read data from ORM objects
 
 class Token(BaseModel):
     access_token: str
@@ -67,3 +67,6 @@ class Family(FamilyBase):
 
     class Config:
         from_attributes = True
+
+class MemberCreate(BaseModel):
+    name: str
