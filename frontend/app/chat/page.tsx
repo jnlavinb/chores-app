@@ -96,12 +96,12 @@ export default function ChatPage() {
           text: "Great, thank you! I've saved that. Now, who are the members of your family? (You can list them separated by commas)", 
           sender: 'agent' 
         };
-        setMessages(prevMessages => [...prevMessages, userMessage, agentMessage]);
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
         setOnboardingStep('members');
       } catch (error) {
         console.error(error);
         const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
-        setMessages(prevMessages => [...prevMessages, userMessage, errorMessage]);
+        setMessages(prevMessages => [...prevMessages, errorMessage]);
       }
     } else if (onboardingStep === 'members') {
       const memberNames = currentInput.split(',').map(name => name.trim());
@@ -112,12 +112,12 @@ export default function ChatPage() {
           text: "Perfect! I've added everyone. Now you can start assigning chores. How can I help you today?", 
           sender: 'agent' 
         };
-        setMessages(prevMessages => [...prevMessages, userMessage, agentMessage]);
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
         setOnboardingStep('done');
       } catch (error) {
         console.error(error);
         const errorMessage: Message = { text: "Sorry, I had trouble adding your family members. Please try again.", sender: 'agent' };
-        setMessages(prevMessages => [...prevMessages, userMessage, errorMessage]);
+        setMessages(prevMessages => [...prevMessages, errorMessage]);
       }
     } else {
       console.log("Regular message sent:", currentInput);
