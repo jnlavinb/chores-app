@@ -101,3 +101,22 @@ def get_chores_for_user_today(db: Session, user_id: int):
         models.Chore.due_date == today,
         models.Chore.status == "pending"
     ).all()
+
+def update_chore_status(db: Session, chore_id: int, status: str):
+    """
+    Updates the status of a specific chore.
+    """
+    db_chore = db.query(models.Chore).filter(models.Chore.id == chore_id).first()
+    if db_chore:
+        db_chore.status = status
+        db.commit()
+        db.refresh(db_chore)
+    return db_chore
+
+# (imports and other functions are unchanged...)
+
+def get_chore(db: Session, chore_id: int):
+    """
+    Gets a single chore by its ID.
+    """
+    return db.query(models.Chore).filter(models.Chore.id == chore_id).first()

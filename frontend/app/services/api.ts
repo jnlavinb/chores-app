@@ -74,3 +74,24 @@ export const getTodayBriefing = async (token: string): Promise<Chore[]> => {
 
   return response.json();
 };
+
+export const updateChoreStatus = async (
+  choreId: number,
+  status: string,
+  token: string
+): Promise<Chore> => {
+  const response = await fetch(`${API_URL}/chores/${choreId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to update chore status');
+  }
+
+  return response.json();
+};

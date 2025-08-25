@@ -1,11 +1,12 @@
-// app/chat/page.tsx
+// frontend/app/chat/page.tsx
 "use client";
 
 import { useState, useRef, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
-import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing } from '../services/api';
+import { Chore } from '../models/chore';
+import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus } from '../services/api';
 
 interface Message {
   text: string;
@@ -20,6 +21,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [onboardingStep, setOnboardingStep] = useState<'description' | 'members' | 'done'>('done');
+  const [pendingChores, setPendingChores] = useState<Chore[]>([]);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const fetchCurrentUser = async (token: string) => {
@@ -39,64 +41,33 @@ export default function ChatPage() {
     }
   };
 
-    useEffect(() => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    const initialize = async () => {
-      const user = await fetchCurrentUser(token);
-      if (user) {
-        try {
-          const familyData = await getFamily(user.family_id, token);
-          setFamily(familyData);
-
-          // Check for onboarding or daily briefing
-          if (!familyData.description) {
-            setMessages([
-              { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
-            ]);
-            setOnboardingStep('description');
-          } else {
-            const chores = await getTodayBriefing(token);
-            if (chores.length > 0) {
-              const choreText = chores.map(c => `- ${c.description}`).join('\n');
-              setMessages([
-                { text: `Good morning, ${user.name}! Here are your main tasks for today:\n${choreText}`, sender: 'agent' }
-              ]);
-            } else {
-              setMessages([
-                { text: 'Hello! How can we organize your home today?', sender: 'agent' }
-              ]);
-            }
-          }
-        } catch (error) {
-          console.error(error);
-        }
-      }
-      setIsLoading(false);
-    };
-    initialize();
-  }, [router]);
-
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
       router.push('/login');
       return;
     }
+
     const initialize = async () => {
+      setIsLoading(true);
       const user = await fetchCurrentUser(token);
       if (user) {
         try {
           const familyData = await getFamily(user.family_id, token);
           setFamily(familyData);
+          const todayChores = await getTodayBriefing(token);
+          setPendingChores(todayChores);
+
           if (!familyData.description) {
             setMessages([
               { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
             ]);
             setOnboardingStep('description');
+          } else if (todayChores.length > 0) {
+            const choreText = todayChores.map(c => `- ${c.description}`).join('\n');
+            setMessages([
+              { text: `Good morning, ${user.name}! Here are your main tasks for today:\n${choreText}`, sender: 'agent' }
+            ]);
           } else {
             setMessages([
               { text: 'Hello! How can we organize your home today?', sender: 'agent' }
@@ -123,12 +94,15 @@ export default function ChatPage() {
 
     const userMessage: Message = { text: inputValue, sender: 'user' };
     setMessages(prevMessages => [...prevMessages, userMessage]);
+    
     const currentInput = inputValue;
+    const lowercasedInput = currentInput.toLowerCase();
     setInputValue('');
 
     const token = localStorage.getItem('accessToken');
     if (!token) return;
 
+    // Step 1: Check for Onboarding first (This part is unchanged)
     if (onboardingStep === 'description') {
       try {
         const updatedFamily = await updateFamilyDescription(family.id, currentInput, token);
@@ -144,9 +118,12 @@ export default function ChatPage() {
         const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
         setMessages(prevMessages => [...prevMessages, errorMessage]);
       }
-    } else if (onboardingStep === 'members') {
-      const memberNames = currentInput.split(',').map(name => name.trim());
-      const members = memberNames.map(name => ({ name }));
+      return;
+    }
+
+    if (onboardingStep === 'members') {
+      const memberNames = currentInput.split(',').map((name: string) => name.trim()).filter((name: string) => name);
+      const members = memberNames.map((name: string) => ({ name }));
       try {
         await addFamilyMembers(family.id, members, token);
         const agentMessage: Message = { 
@@ -160,10 +137,42 @@ export default function ChatPage() {
         const errorMessage: Message = { text: "Sorry, I had trouble adding your family members. Please try again.", sender: 'agent' };
         setMessages(prevMessages => [...prevMessages, errorMessage]);
       }
-    } else {
-      console.log("Regular message sent:", currentInput);
-      // Here you would handle regular chat messages
+      return;
     }
+
+    // Step 2: Check for Chore Completion (Corrected Logic)
+    const keywords = ['done', 'finished', 'completed'];
+    let choreToComplete: Chore | undefined = undefined;
+
+    // First, check for simple keywords like "done"
+    if (keywords.some(keyword => lowercasedInput.includes(keyword)) && pendingChores.length > 0) {
+      choreToComplete = pendingChores[0];
+    } else {
+      // If no keyword, find the chore where the longest word from its description is in the user's input
+      choreToComplete = pendingChores.find(chore => {
+        const significantWord = chore.description.toLowerCase().split(' ').sort((a, b) => b.length - a.length)[0];
+        return lowercasedInput.includes(significantWord);
+      });
+    }
+
+    if (choreToComplete) {
+      try {
+        await updateChoreStatus(choreToComplete.id, 'completed', token);
+        setPendingChores(prev => prev.filter(c => c.id !== choreToComplete!.id));
+        const agentMessage: Message = { text: "Great! I've checked it off the list.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
+      } catch (error) {
+        console.error(error);
+        const errorMessage: Message = { text: "Sorry, I couldn't update that chore. Please try again.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, errorMessage]);
+      }
+      return;
+    }
+
+    // Step 3: Fallback for regular messages
+    console.log("Regular message sent:", currentInput);
+    const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
+    setMessages(prevMessages => [...prevMessages, agentMessage]);
   };
 
   const handleLogout = () => {
@@ -194,8 +203,6 @@ export default function ChatPage() {
         <div className="flex flex-col gap-4">
           {messages.map((msg, index) => (
             <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-
-
               <p className={`max-w-xs md:max-w-md lg:max-w-lg px-4 py-2 rounded-2xl break-words whitespace-pre-wrap ${
                   msg.sender === 'user'
                     ? 'bg-blue-500 text-white'
@@ -214,7 +221,7 @@ export default function ChatPage() {
         <form className="flex gap-4" onSubmit={handleSendMessage}>
           <input
             type="text"
-            className="flex-grow px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-yellow-500"
+            className="flex-grow px-4 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500"
             placeholder="Type your message..."
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}

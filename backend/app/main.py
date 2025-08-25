@@ -149,6 +149,28 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
 def read_users_me(current_user: models.User = Depends(get_current_user)):
     return current_user
 
+@app.patch("/chores/{chore_id}", response_model=schemas.Chore)
+def update_chore_status_endpoint(
+    chore_id: int,
+    chore_update: schemas.ChoreUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Updates the status of a chore.
+    """
+    db_chore = crud.get_chore(db, chore_id=chore_id)
+    if not db_chore:
+        raise HTTPException(status_code=404, detail="Chore not found")
+
+    # Security check: Ensure the user is updating a chore in their own family
+    if db_chore.family_id != current_user.family_id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this chore")
+
+    if chore_update.status:
+        return crud.update_chore_status(db=db, chore_id=chore_id, status=chore_update.status)
+    return db_chore
+
 @app.get("/users/me/today-briefing", response_model=List[schemas.Chore])
 def get_today_briefing(
     db: Session = Depends(get_db),

@@ -26,6 +26,10 @@ class ChoreCreate(BaseModel):
     due_date: Optional[datetime.date] = None
     assignee_id: Optional[int] = None
 
+# Schema for updating a chore (what the API receives)
+class ChoreUpdate(BaseModel):
+    status: Optional[str] = None
+
 # Schema for reading/returning a chore (what the API sends)
 class Chore(BaseModel):
     id: int
