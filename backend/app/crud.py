@@ -113,10 +113,21 @@ def update_chore_status(db: Session, chore_id: int, status: str):
         db.refresh(db_chore)
     return db_chore
 
-# (imports and other functions are unchanged...)
-
 def get_chore(db: Session, chore_id: int):
     """
     Gets a single chore by its ID.
     """
     return db.query(models.Chore).filter(models.Chore.id == chore_id).first()
+
+def create_chore(db: Session, chore: schemas.ChoreCreate, family_id: int):
+    """
+    Creates a new chore for a family.
+    """
+    db_chore = models.Chore(
+        **chore.dict(),
+        family_id=family_id
+    )
+    db.add(db_chore)
+    db.commit()
+    db.refresh(db_chore)
+    return db_chore

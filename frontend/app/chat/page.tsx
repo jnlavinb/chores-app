@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
 import { Chore } from '../models/chore';
-import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus } from '../services/api';
+import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus, createChore } from '../services/api';
 
 interface Message {
   text: string;
@@ -169,7 +169,26 @@ export default function ChatPage() {
       return;
     }
 
-    // Step 3: Fallback for regular messages
+  // Step 3: Check for Chore Creation
+    const addChoreKeywords = ['add chore', 'new task', 'add to list', 'remind me to'];
+    if (addChoreKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
+      const description = currentInput.replace(new RegExp(addChoreKeywords.join('|'), 'i'), '').trim();
+      
+      if (description) {
+        try {
+          await createChore({ description }, token);
+          const agentMessage: Message = { text: `Okay, I've added "${description}" to the list.`, sender: 'agent' };
+          setMessages(prevMessages => [...prevMessages, agentMessage]);
+        } catch (error) {
+          console.error(error);
+          const errorMessage: Message = { text: "Sorry, I couldn't add that chore. Please try again.", sender: 'agent' };
+          setMessages(prevMessages => [...prevMessages, errorMessage]);
+        }
+        return;
+      }
+    }
+
+    // Step 4: Fallback for regular messages
     console.log("Regular message sent:", currentInput);
     const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
     setMessages(prevMessages => [...prevMessages, agentMessage]);

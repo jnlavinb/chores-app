@@ -95,3 +95,23 @@ export const updateChoreStatus = async (
 
   return response.json();
 };
+
+export const createChore = async (
+  choreData: { description: string },
+  token: string
+): Promise<Chore> => {
+  const response = await fetch(`${API_URL}/chores/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify(choreData),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to create chore');
+  }
+
+  return response.json();
+};

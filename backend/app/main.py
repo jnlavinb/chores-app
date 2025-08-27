@@ -1,3 +1,5 @@
+# backend/app/main.py
+
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -170,6 +172,18 @@ def update_chore_status_endpoint(
     if chore_update.status:
         return crud.update_chore_status(db=db, chore_id=chore_id, status=chore_update.status)
     return db_chore
+
+@app.post("/chores/", response_model=schemas.Chore)
+def create_chore_for_family(
+    chore: schemas.ChoreCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Creates a new chore for the current user's family.
+    """
+    return crud.create_chore(db=db, chore=chore, family_id=current_user.family_id)
+
 
 @app.get("/users/me/today-briefing", response_model=List[schemas.Chore])
 def get_today_briefing(
