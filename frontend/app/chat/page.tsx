@@ -55,8 +55,13 @@ export default function ChatPage() {
         try {
           const familyData = await getFamily(user.family_id, token);
           setFamily(familyData);
+
+          // Fetch all chores and filter for pending ones to manage completions
+          const allChores = await getChores(token);
+          setPendingChores(allChores.filter(c => c.status === 'pending'));
+
+          // Fetch today's briefings separately just for the welcome message
           const todayChores = await getTodayBriefing(token);
-          setPendingChores(todayChores);
 
           if (!familyData.description) {
             setMessages([
@@ -102,7 +107,7 @@ export default function ChatPage() {
     const token = localStorage.getItem('accessToken');
     if (!token) return;
 
-    // Step 1: Check for Onboarding first (This part is unchanged)
+    // Step 1: Check for Onboarding first
     if (onboardingStep === 'description') {
       try {
         const updatedFamily = await updateFamilyDescription(family.id, currentInput, token);
@@ -140,24 +145,30 @@ export default function ChatPage() {
       return;
     }
 
-    // Step 2: Check for Chore Completion (Corrected Logic)
-    const keywords = ['done', 'finished', 'completed'];
+    // Step 2: Check for Chore Completion
+    const completionKeywords = ['done', 'finished', 'completed', 'i did'];
     let choreToComplete: Chore | undefined = undefined;
 
-    // First, check for simple keywords like "done"
-    if (keywords.some(keyword => lowercasedInput.includes(keyword)) && pendingChores.length > 0) {
-      choreToComplete = pendingChores[0];
-    } else {
-      // If no keyword, find the chore where the longest word from its description is in the user's input
-      choreToComplete = pendingChores.find(chore => {
-        const significantWord = chore.description.toLowerCase().split(' ').sort((a, b) => b.length - a.length)[0];
-        return lowercasedInput.includes(significantWord);
-      });
+    
+    // Find the chore where its description closely matches the user's input
+    if (pendingChores.length > 0) {
+        choreToComplete = pendingChores.find(chore => 
+            lowercasedInput.includes(chore.description.toLowerCase())
+        );
+    }
+    
+    // If no direct match, check for keywords combined with the main word of a chore
+    if (!choreToComplete && pendingChores.length > 0 && completionKeywords.some((keyword: string) => lowercasedInput.includes(keyword))) {
+        choreToComplete = pendingChores.find(chore => {
+            const significantWords = chore.description.toLowerCase().split(' ');
+            return significantWords.some(word => word.length > 3 && lowercasedInput.includes(word));
+        });
     }
 
     if (choreToComplete) {
       try {
         await updateChoreStatus(choreToComplete.id, 'completed', token);
+        // Remove the completed chore from the local state
         setPendingChores(prev => prev.filter(c => c.id !== choreToComplete!.id));
         const agentMessage: Message = { text: "Great! I've checked it off the list.", sender: 'agent' };
         setMessages(prevMessages => [...prevMessages, agentMessage]);
@@ -176,7 +187,9 @@ export default function ChatPage() {
       
       if (description) {
         try {
-          await createChore({ description }, token);
+          const newChore = await createChore({ description }, token);
+          // Add the new chore to the local pendingChores state
+          setPendingChores(prev => [...prev, newChore]);
           const agentMessage: Message = { text: `Okay, I've added "${description}" to the list.`, sender: 'agent' };
           setMessages(prevMessages => [...prevMessages, agentMessage]);
         } catch (error) {
@@ -193,6 +206,8 @@ export default function ChatPage() {
     if (statusKeywords.some(keyword => lowercasedInput.includes(keyword))) {
       try {
         const chores = await getChores(token);
+        // Update local state with the latest from the server
+        setPendingChores(chores.filter(c => c.status === 'pending')); 
         let agentMessageText = "Here are your current chores:\n";
         if (chores.length > 0) {
           agentMessageText += chores.map(c => `- ${c.description} (${c.status})`).join('\n');
