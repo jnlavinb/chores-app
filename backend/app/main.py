@@ -173,6 +173,16 @@ def update_chore_status_endpoint(
         return crud.update_chore_status(db=db, chore_id=chore_id, status=chore_update.status)
     return db_chore
 
+@app.get("/chores/", response_model=List[schemas.Chore])
+def read_chores_for_family(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Gets all chores for the current user's family.
+    """
+    return crud.get_chores_by_family(db=db, family_id=current_user.family_id)
+
 @app.post("/chores/", response_model=schemas.Chore)
 def create_chore_for_family(
     chore: schemas.ChoreCreate,

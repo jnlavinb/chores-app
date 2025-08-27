@@ -1,3 +1,5 @@
+# backend/app/crud.py
+
 from sqlalchemy.orm import Session
 from . import models, schemas
 from passlib.context import CryptContext
@@ -131,3 +133,10 @@ def create_chore(db: Session, chore: schemas.ChoreCreate, family_id: int):
     db.commit()
     db.refresh(db_chore)
     return db_chore
+
+# --- New function for getting chores ---
+def get_chores_by_family(db: Session, family_id: int):
+    """
+    Gets all chores for a given family.
+    """
+    return db.query(models.Chore).filter(models.Chore.family_id == family_id).all()

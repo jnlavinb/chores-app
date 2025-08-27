@@ -96,6 +96,20 @@ export const updateChoreStatus = async (
   return response.json();
 };
 
+export const getChores = async (token: string): Promise<Chore[]> => {
+  const response = await fetch(`${API_URL}/chores/`, {
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch chores');
+  }
+
+  return response.json();
+};
+
 export const createChore = async (
   choreData: { description: string },
   token: string

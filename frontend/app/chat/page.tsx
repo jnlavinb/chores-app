@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
 import { Chore } from '../models/chore';
-import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus, createChore } from '../services/api';
+import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus, createChore, getChores } from '../services/api';
 
 interface Message {
   text: string;
@@ -188,7 +188,29 @@ export default function ChatPage() {
       }
     }
 
-    // Step 4: Fallback for regular messages
+    // Step 4: Check for Status Query
+    const statusKeywords = ["what's left for today?", "what are my chores?", "show my tasks"];
+    if (statusKeywords.some(keyword => lowercasedInput.includes(keyword))) {
+      try {
+        const chores = await getChores(token);
+        let agentMessageText = "Here are your current chores:\n";
+        if (chores.length > 0) {
+          agentMessageText += chores.map(c => `- ${c.description} (${c.status})`).join('\n');
+        } else {
+          agentMessageText = "You have no chores at the moment.";
+        }
+        const agentMessage: Message = { text: agentMessageText, sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
+      } catch (error) {
+        console.error(error);
+        const errorMessage: Message = { text: "Sorry, I couldn't retrieve your chores. Please try again.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, errorMessage]);
+      }
+      return;
+    }
+
+
+    // Step 5: Fallback for regular messages
     console.log("Regular message sent:", currentInput);
     const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
     setMessages(prevMessages => [...prevMessages, agentMessage]);
