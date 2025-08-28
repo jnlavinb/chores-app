@@ -10,12 +10,13 @@ This project is a smart web-based platform that helps families and roommates man
 
 ## 🛠️ Architecture & Tech Stack
 
-This project is built as a **modular monolith** within a **monorepo**, clearly separating frontend and backend responsibilities.
+This project is built as a **modular monolith** within a **monorepo**, clearly separating frontend and backend responsibilities. It uses an Nginx reverse proxy to manage traffic.
 
 * **Frontend**: Next.js (React & TypeScript)
 * **Backend**: FastAPI (Python)
 * **Database**: PostgreSQL
 * **Development Environment**: Docker & Docker Compose
+* **Reverse Proxy**: Nginx
 * **AI / Logic**: Custom layered architecture (see details below)
 
 ---
@@ -58,12 +59,12 @@ Follow these steps to set up the complete development environment on your local 
 
 1.  **Clone the repository:**
     ```bash
-    git clone https://github.com/naftalanga/chores-app
+    git clone [https://github.com/naftalanga/chores-app](https://github.com/naftalanga/chores-app)
     cd chore-app
     ```
 
 2.  **Create the environment variables file:**
-    Create a file named `.env` in the project root and copy the contents from an `.env.example` file if available.
+    Create a file named `.env` in the project root. This file is used by `docker-compose.yml` to configure the services.
 
     ```env
     # PostgreSQL Credentials
@@ -74,8 +75,8 @@ Follow these steps to set up the complete development environment on your local 
     # Backend Configuration
     DATABASE_URL=postgresql://user:password@db:5432/mydatabase
 
-    # Frontend Configuration
-    NEXT_PUBLIC_API_URL=http://localhost:8000
+    # Frontend Configuration for Reverse Proxy
+    NEXT_PUBLIC_API_URL=/api
     ```
 
 3.  **Launch the containers:**
@@ -85,6 +86,8 @@ Follow these steps to set up the complete development environment on your local 
     ```
 
 4.  **Ready!**
-    Once the services are running, you can access them at:
-    * 🌐 **Frontend (Next.js):** `http://localhost:3000`
-    * ⚙️ **Backend (FastAPI):** `http://localhost:8000`
+    Once the services are running, you can access the entire application at a single address:
+    * 🌐 **Application URL:** `http://localhost`
+
+    The Nginx reverse proxy will automatically route traffic to the appropriate frontend or backend service.
+
