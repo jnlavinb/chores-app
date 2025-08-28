@@ -6,18 +6,16 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
 import { Chore } from '../models/chore';
-
-
-import { 
-  getFamily, 
-  updateFamilyDescription, 
-  addFamilyMembers, 
-  getTodayBriefing, 
-  updateChoreStatus, 
-  createChore, 
-  getChores, 
+import {
+  getFamily,
+  updateFamilyDescription,
+  addFamilyMembers,
+  getTodayBriefing,
+  updateChoreStatus,
+  createChore,
+  getChores,
   logout,
-  getCurrentUser 
+  getCurrentUser
 } from '../services/api';
 
 interface Message {
@@ -40,11 +38,9 @@ export default function ChatPage() {
     const initialize = async () => {
       setIsLoading(true);
       try {
-        // Use the new, centralized function
         const user = await getCurrentUser();
         setCurrentUser(user);
 
-        // The rest of the logic can now proceed
         const familyData = await getFamily(user.family_id);
         setFamily(familyData);
 
@@ -70,8 +66,6 @@ export default function ChatPage() {
         }
       } catch (error) {
         console.error(error);
-        // If fetching the user fails, it means the cookie is invalid or not sent.
-        // Redirect to login.
         router.push('/login');
       } finally {
         setIsLoading(false);
@@ -204,6 +198,24 @@ export default function ChatPage() {
       return;
     }
 
+    // *** NEW: Handle viewing family members ***
+    const viewMembersKeywords = ["who is in my family", "list members", "show family"];
+    if (viewMembersKeywords.some(keyword => lowercasedInput.includes(keyword))) {
+      // The family object is already in our state, so we can just use it.
+      if (family && family.users.length > 0) {
+        const memberNames = family.users.map(user => `- ${user.name}`).join('\n');
+        const agentMessageText = `Here are the members of your family:\n${memberNames}`;
+        const agentMessage: Message = { text: agentMessageText, sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
+      } else {
+        const agentMessage: Message = { text: "It looks like you're the only one here right now.", sender: 'agent' };
+        setMessages(prevMessages => [...prevMessages, agentMessage]);
+      }
+      return;
+    }
+
+
+    // Fallback message
     const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
     setMessages(prevMessages => [...prevMessages, agentMessage]);
   };
