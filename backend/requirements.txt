@@ -6,9 +6,8 @@ pydantic
 sqlalchemy
 psycopg2-binary
 
-# Password Hashing
-passlib[bcrypt]
-
-# JWT and Security
+# Password Hashing & Security (with compatible versions)
+passlib==1.7.4
+bcrypt==3.2.0
 python-jose[cryptography]
 python-multipart

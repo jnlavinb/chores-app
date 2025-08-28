@@ -24,12 +24,12 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      // Para el login con OAuth2, los datos se envían como form-data
+      // For OAuth2, data is sent as form-data
       const formData = new URLSearchParams();
-      formData.append('username', email); // FastAPI espera 'username' para el email
+      formData.append('username', email); // FastAPI expects 'username' for the email
       formData.append('password', password);
 
-      const response = await fetch('http://localhost:8000/token', {
+      const response = await fetch('/api/token', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -42,12 +42,9 @@ export default function LoginPage() {
         throw new Error(errorData.detail || 'Failed to login');
       }
 
-      const data = await response.json();
-      
-      // Guardamos el token para usarlo en futuras peticiones
-      // NOTA: localStorage es simple, pero para producción se recomienda
-      // usar cookies con httpOnly para mayor seguridad.
-      localStorage.setItem('accessToken', data.access_token);
+      // NO LONGER NEEDED: The token is now in an httpOnly cookie
+      // const data = await response.json();
+      // localStorage.setItem('accessToken', data.access_token);
       
       router.push('/chat');
 

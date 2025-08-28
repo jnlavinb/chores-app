@@ -6,7 +6,19 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { User, Family } from '../models/family';
 import { Chore } from '../models/chore';
-import { getFamily, updateFamilyDescription, addFamilyMembers, getTodayBriefing, updateChoreStatus, createChore, getChores } from '../services/api';
+
+
+import { 
+  getFamily, 
+  updateFamilyDescription, 
+  addFamilyMembers, 
+  getTodayBriefing, 
+  updateChoreStatus, 
+  createChore, 
+  getChores, 
+  logout,
+  getCurrentUser 
+} from '../services/api';
 
 interface Message {
   text: string;
@@ -24,65 +36,46 @@ export default function ChatPage() {
   const [pendingChores, setPendingChores] = useState<Chore[]>([]);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const fetchCurrentUser = async (token: string) => {
-    try {
-      const response = await fetch('http://localhost:8000/users/me/', {
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (!response.ok) throw new Error('Failed to fetch user');
-      const userData: User = await response.json();
-      setCurrentUser(userData);
-      return userData;
-    } catch (error) {
-      console.error(error);
-      localStorage.removeItem('accessToken');
-      router.push('/login');
-      return null;
-    }
-  };
-
   useEffect(() => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-
     const initialize = async () => {
       setIsLoading(true);
-      const user = await fetchCurrentUser(token);
-      if (user) {
-        try {
-          const familyData = await getFamily(user.family_id, token);
-          setFamily(familyData);
+      try {
+        // Use the new, centralized function
+        const user = await getCurrentUser();
+        setCurrentUser(user);
 
-          // Fetch all chores and filter for pending ones to manage completions
-          const allChores = await getChores(token);
-          setPendingChores(allChores.filter(c => c.status === 'pending'));
+        // The rest of the logic can now proceed
+        const familyData = await getFamily(user.family_id);
+        setFamily(familyData);
 
-          // Fetch today's briefings separately just for the welcome message
-          const todayChores = await getTodayBriefing(token);
+        const allChores = await getChores();
+        setPendingChores(allChores.filter(c => c.status === 'pending'));
 
-          if (!familyData.description) {
-            setMessages([
-              { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
-            ]);
-            setOnboardingStep('description');
-          } else if (todayChores.length > 0) {
-            const choreText = todayChores.map(c => `- ${c.description}`).join('\n');
-            setMessages([
-              { text: `Good morning, ${user.name}! Here are your main tasks for today:\n${choreText}`, sender: 'agent' }
-            ]);
-          } else {
-            setMessages([
-              { text: 'Hello! How can we organize your home today?', sender: 'agent' }
-            ]);
-          }
-        } catch (error) {
-          console.error(error);
+        const todayChores = await getTodayBriefing();
+
+        if (!familyData.description) {
+          setMessages([
+            { text: `Welcome, ${user.name}! I'm your personal assistant. To get started, could you briefly describe your home?`, sender: 'agent' }
+          ]);
+          setOnboardingStep('description');
+        } else if (todayChores.length > 0) {
+          const choreText = todayChores.map(c => `- ${c.description}`).join('\n');
+          setMessages([
+            { text: `Good morning, ${user.name}! Here are your main tasks for today:\n${choreText}`, sender: 'agent' }
+          ]);
+        } else {
+          setMessages([
+            { text: 'Hello! How can we organize your home today?', sender: 'agent' }
+          ]);
         }
+      } catch (error) {
+        console.error(error);
+        // If fetching the user fails, it means the cookie is invalid or not sent.
+        // Redirect to login.
+        router.push('/login');
+      } finally {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     };
     initialize();
   }, [router]);
@@ -104,13 +97,9 @@ export default function ChatPage() {
     const lowercasedInput = currentInput.toLowerCase();
     setInputValue('');
 
-    const token = localStorage.getItem('accessToken');
-    if (!token) return;
-
-    // Step 1: Check for Onboarding first
     if (onboardingStep === 'description') {
       try {
-        const updatedFamily = await updateFamilyDescription(family.id, currentInput, token);
+        const updatedFamily = await updateFamilyDescription(family.id, currentInput);
         setFamily(updatedFamily);
         const agentMessage: Message = { 
           text: "Great, thank you! I've saved that. Now, who are the members of your family? (You can list them separated by commas)", 
@@ -130,7 +119,7 @@ export default function ChatPage() {
       const memberNames = currentInput.split(',').map((name: string) => name.trim()).filter((name: string) => name);
       const members = memberNames.map((name: string) => ({ name }));
       try {
-        await addFamilyMembers(family.id, members, token);
+        await addFamilyMembers(family.id, members);
         const agentMessage: Message = { 
           text: "Perfect! I've added everyone. Now you can start assigning chores. How can I help you today?", 
           sender: 'agent' 
@@ -145,19 +134,15 @@ export default function ChatPage() {
       return;
     }
 
-    // Step 2: Check for Chore Completion
     const completionKeywords = ['done', 'finished', 'completed', 'i did'];
     let choreToComplete: Chore | undefined = undefined;
 
-    
-    // Find the chore where its description closely matches the user's input
     if (pendingChores.length > 0) {
         choreToComplete = pendingChores.find(chore => 
             lowercasedInput.includes(chore.description.toLowerCase())
         );
     }
     
-    // If no direct match, check for keywords combined with the main word of a chore
     if (!choreToComplete && pendingChores.length > 0 && completionKeywords.some((keyword: string) => lowercasedInput.includes(keyword))) {
         choreToComplete = pendingChores.find(chore => {
             const significantWords = chore.description.toLowerCase().split(' ');
@@ -167,8 +152,7 @@ export default function ChatPage() {
 
     if (choreToComplete) {
       try {
-        await updateChoreStatus(choreToComplete.id, 'completed', token);
-        // Remove the completed chore from the local state
+        await updateChoreStatus(choreToComplete.id, 'completed');
         setPendingChores(prev => prev.filter(c => c.id !== choreToComplete!.id));
         const agentMessage: Message = { text: "Great! I've checked it off the list.", sender: 'agent' };
         setMessages(prevMessages => [...prevMessages, agentMessage]);
@@ -180,15 +164,13 @@ export default function ChatPage() {
       return;
     }
 
-  // Step 3: Check for Chore Creation
     const addChoreKeywords = ['add chore', 'new task', 'add to list', 'remind me to'];
     if (addChoreKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
       const description = currentInput.replace(new RegExp(addChoreKeywords.join('|'), 'i'), '').trim();
       
       if (description) {
         try {
-          const newChore = await createChore({ description }, token);
-          // Add the new chore to the local pendingChores state
+          const newChore = await createChore({ description });
           setPendingChores(prev => [...prev, newChore]);
           const agentMessage: Message = { text: `Okay, I've added "${description}" to the list.`, sender: 'agent' };
           setMessages(prevMessages => [...prevMessages, agentMessage]);
@@ -201,12 +183,10 @@ export default function ChatPage() {
       }
     }
 
-    // Step 4: Check for Status Query
     const statusKeywords = ["what's left for today?", "what are my chores?", "show my tasks"];
     if (statusKeywords.some(keyword => lowercasedInput.includes(keyword))) {
       try {
-        const chores = await getChores(token);
-        // Update local state with the latest from the server
+        const chores = await getChores();
         setPendingChores(chores.filter(c => c.status === 'pending')); 
         let agentMessageText = "Here are your current chores:\n";
         if (chores.length > 0) {
@@ -224,16 +204,18 @@ export default function ChatPage() {
       return;
     }
 
-
-    // Step 5: Fallback for regular messages
-    console.log("Regular message sent:", currentInput);
     const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
     setMessages(prevMessages => [...prevMessages, agentMessage]);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    router.push('/');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.push('/');
+    } catch (error) {
+      console.error("Logout failed", error);
+      router.push('/');
+    }
   };
 
   if (isLoading) {

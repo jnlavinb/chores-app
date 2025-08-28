@@ -1,6 +1,7 @@
 # backend/app/main.py
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Response, Cookie 
+from typing import Optional
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from datetime import timedelta
@@ -39,21 +40,26 @@ def get_db():
     finally:
         db.close()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token", auto_error=False)
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+def get_current_user(access_token: Optional[str] = Cookie(None), db: Session = Depends(get_db)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    if access_token is None:
+        raise credentials_exception
+    
     try:
+        # THE FIX: Use the access_token from the cookie directly. No "Bearer" prefix or splitting needed.
+        token = access_token
         payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
         email: str = payload.get("sub")
         if email is None:
             raise credentials_exception
         token_data = schemas.TokenData(email=email)
-    except JWTError:
+    except JWTError: # We no longer need to catch IndexError
         raise credentials_exception
     
     user = db.query(models.User).filter(models.User.email == token_data.email).first()
@@ -111,20 +117,34 @@ def add_family_members(
         created_users.append(created_user)
     return created_users
 
-@app.post("/token", response_model=schemas.Token)
-def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
-    user = db.query(models.User).filter(models.User.email == form_data.username).first()
+@app.post("/token")
+def login_for_access_token(response: Response, db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
+    user = crud.get_user_by_email(db, email=form_data.username)
     if not user or not auth.verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    
     access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = auth.create_access_token(
         data={"sub": user.email}, expires_delta=access_token_expires
     )
-    return {"access_token": access_token, "token_type": "bearer"}
+    
+    response.set_cookie(
+        key="access_token", 
+        value=access_token, 
+        httponly=True,
+        samesite='lax',
+        secure=False,
+        path='/',
+        max_age=auth.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        domain="localhost" # Add this line
+    )
+    return {"message": "Login successful"}
+
+
 
 @app.post("/users/", response_model=schemas.User)
 def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
@@ -204,3 +224,15 @@ def get_today_briefing(
     Gets the list of chores due today for the current user.
     """
     return crud.get_chores_for_user_today(db=db, user_id=current_user.id)
+
+
+@app.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key="access_token", 
+        samesite='lax', 
+        secure=False, 
+        path='/',
+        domain="localhost" # Add this line
+    )
+    return {"message": "Logout successful"}

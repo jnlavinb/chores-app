@@ -27,7 +27,7 @@ export default function SignupPage() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://localhost:8000/users/', {
+      const response = await fetch('/api/users/', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

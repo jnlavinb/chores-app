@@ -1,11 +1,21 @@
 version: '3.8'
 
 services:
-  # Servicio del Backend (FastAPI)
+  # New Nginx Reverse Proxy Service
+  nginx:
+    image: nginx:1.25-alpine
+    ports:
+      - "80:80" # The only port exposed to your machine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - backend
+      - frontend
+
+  # Backend (FastAPI) - NO LONGER EXPOSES A PORT
   backend:
     build: ./backend
-    ports:
-      - "8000:8000"
+    # ports: - "8000:8000" # This line is removed
     volumes:
       - ./backend:/app
     environment:
@@ -14,19 +24,19 @@ services:
       db: 
         condition: service_healthy 
 
-  # Servicio del Frontend (Next.js)
+  # Frontend (Next.js) - NO LONGER EXPOSES A PORT
   frontend:
     build:
       context: ./frontend
       target: runner
-    ports:
-      - "3000:3000"
+    # ports: - "3000:3000" # This line is removed
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-    depends_on: # Es buena práctica que el frontend también espere al backend
+      # CRITICAL: Update the API URL
+      - NEXT_PUBLIC_API_URL=/api 
+    depends_on:
       - backend
 
-  # Servicio de la Base de Datos (PostgreSQL)
+  # Database (PostgreSQL) - No changes needed here
   db:
     image: postgres:13-alpine
     volumes:

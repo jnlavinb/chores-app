@@ -3,13 +3,28 @@
 import { Family, User } from '../models/family';
 import { Chore } from '@/app/models/chore';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
-export const getFamily = async (familyId: number, token: string): Promise<Family> => {
-  const response = await fetch(`${API_URL}/families/${familyId}`, {
+// Helper function to configure fetch options
+const getFetchOptions = (method: string, body?: any) => {
+  const options: RequestInit = {
+    method: method,
     headers: {
-      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
     },
+    credentials: 'include', // This is the crucial part!
+  };
+  if (body) {
+    options.body = JSON.stringify(body);
+  }
+  return options;
+};
+
+
+export const getFamily = async (familyId: number): Promise<Family> => {
+  const response = await fetch(`${API_URL}/families/${familyId}`, {
+    method: 'GET',
+    credentials: 'include',
   });
 
   if (!response.ok) {
@@ -22,16 +37,8 @@ export const getFamily = async (familyId: number, token: string): Promise<Family
 export const updateFamilyDescription = async (
   familyId: number, 
   description: string, 
-  token: string
 ): Promise<Family> => {
-  const response = await fetch(`${API_URL}/families/${familyId}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
-    body: JSON.stringify({ description }),
-  });
+  const response = await fetch(`${API_URL}/families/${familyId}`, getFetchOptions('PUT', { description }));
 
   if (!response.ok) {
     throw new Error('Failed to update family description');
@@ -43,16 +50,8 @@ export const updateFamilyDescription = async (
 export const addFamilyMembers = async (
   familyId: number,
   members: { name: string }[],
-  token: string
 ): Promise<User[]> => {
-  const response = await fetch(`${API_URL}/families/${familyId}/members`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
-    body: JSON.stringify(members),
-  });
+  const response = await fetch(`${API_URL}/families/${familyId}/members`, getFetchOptions('POST', members));
 
   if (!response.ok) {
     throw new Error('Failed to add family members');
@@ -61,11 +60,10 @@ export const addFamilyMembers = async (
   return response.json();
 };
 
-export const getTodayBriefing = async (token: string): Promise<Chore[]> => {
+export const getTodayBriefing = async (): Promise<Chore[]> => {
   const response = await fetch(`${API_URL}/users/me/today-briefing`, {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    method: 'GET',
+    credentials: 'include',
   });
 
   if (!response.ok) {
@@ -78,16 +76,8 @@ export const getTodayBriefing = async (token: string): Promise<Chore[]> => {
 export const updateChoreStatus = async (
   choreId: number,
   status: string,
-  token: string
 ): Promise<Chore> => {
-  const response = await fetch(`${API_URL}/chores/${choreId}`, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
-    body: JSON.stringify({ status }),
-  });
+  const response = await fetch(`${API_URL}/chores/${choreId}`, getFetchOptions('PATCH', { status }));
 
   if (!response.ok) {
     throw new Error('Failed to update chore status');
@@ -96,11 +86,10 @@ export const updateChoreStatus = async (
   return response.json();
 };
 
-export const getChores = async (token: string): Promise<Chore[]> => {
+export const getChores = async (): Promise<Chore[]> => {
   const response = await fetch(`${API_URL}/chores/`, {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-    },
+    method: 'GET',
+    credentials: 'include',
   });
 
   if (!response.ok) {
@@ -112,19 +101,37 @@ export const getChores = async (token: string): Promise<Chore[]> => {
 
 export const createChore = async (
   choreData: { description: string },
-  token: string
 ): Promise<Chore> => {
-  const response = await fetch(`${API_URL}/chores/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-    },
-    body: JSON.stringify(choreData),
-  });
+  const response = await fetch(`${API_URL}/chores/`, getFetchOptions('POST', choreData));
 
   if (!response.ok) {
     throw new Error('Failed to create chore');
+  }
+
+  return response.json();
+};
+
+// New function for logging out
+export const logout = async (): Promise<void> => {
+    // We will create this endpoint in the backend next
+    const response = await fetch(`${API_URL}/logout`, {
+        method: 'POST',
+        credentials: 'include',
+    });
+
+    if (!response.ok) {
+        throw new Error('Logout failed');
+    }
+};
+
+export const getCurrentUser = async (): Promise<User> => {
+  const response = await fetch(`${API_URL}/users/me/`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch current user');
   }
 
   return response.json();
