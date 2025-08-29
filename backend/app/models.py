@@ -1,3 +1,5 @@
+# backend/app/models.py
+
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Date
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -21,6 +23,8 @@ class User(Base):
     name = Column(String)
     email = Column(String, unique=True, index=True)
     hashed_password = Column(String)
+    # NEW: Add a status field to track user state
+    status = Column(String, default="active") # e.g., 'active', 'pending_invitation'
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     family_id = Column(Integer, ForeignKey("families.id"))

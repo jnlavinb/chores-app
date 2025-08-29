@@ -1,3 +1,5 @@
+# backend/app/schemas.py
+
 from pydantic import BaseModel
 from typing import Optional, List
 import datetime
@@ -15,6 +17,8 @@ class User(BaseModel):
     name: str
     email: str
     family_id: int
+    # NEW: Add status to the response model
+    status: str
     created_at: datetime.datetime
 
     class Config:
@@ -51,7 +55,7 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     email: Optional[str] = None
 
-# --- New Schemas for Family ---
+# --- Schemas for Family ---
 
 class FamilyBase(BaseModel):
     name: str
@@ -74,3 +78,4 @@ class Family(FamilyBase):
 
 class MemberCreate(BaseModel):
     name: str
+    email: Optional[str] = None

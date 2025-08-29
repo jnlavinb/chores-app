@@ -38,7 +38,8 @@ def create_user(db: Session, user: schemas.UserCreate):
         name=user.name,
         email=user.email,
         hashed_password=hashed_password,
-        family_id=new_family.id
+        family_id=new_family.id,
+        status="active"  # The creating user is always active
     )
     db.add(db_user)
     db.commit()
@@ -60,6 +61,44 @@ def get_families(db: Session, skip: int = 0, limit: int = 100):
     """
     return db.query(models.Family).offset(skip).limit(limit).all()
 
+def create_family_member(db: Session, member: schemas.MemberCreate, family_id: int):
+    """
+    Creates a new user with a 'pending_invitation' status.
+    If no email is provided, it creates a placeholder user.
+    """
+    # If a real email is provided, this is an invitation
+    if member.email:
+        # Check if user already exists
+        existing_user = get_user_by_email(db, member.email)
+        if existing_user:
+            # Here you could add logic to add an existing user to a family,
+            # but for now, we'll just prevent creating a duplicate.
+            return None
+
+        db_user = models.User(
+            name=member.name,
+            email=member.email,
+            hashed_password="",  # No password until they accept the invitation
+            family_id=family_id,
+            status="pending_invitation"
+        )
+    else:
+        # Fallback to create a placeholder user without a real email
+        temp_email = f"temp_{member.name.replace(' ', '_').lower()}_{family_id}@choresapp.com"
+        db_user = models.User(
+            name=member.name,
+            email=temp_email,
+            hashed_password="",
+            family_id=family_id,
+            status="pending_invitation" # Placeholder users are also pending
+        )
+        
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+    
+# ... (rest of the file remains the same)
 def create_family(db: Session, family: schemas.FamilyCreate):
     """
     Creates a new family.
@@ -82,22 +121,6 @@ def update_family(db: Session, family_id: int, family: schemas.FamilyUpdate):
         db.commit()
         db.refresh(db_family)
     return db_family
-
-def create_family_member(db: Session, member: schemas.MemberCreate, family_id: int):
-    """
-    Creates a new user with a temporary email address.
-    """
-    temp_email = f"temp_{member.name.replace(' ', '_').lower()}_{family_id}@choresapp.com"
-    db_user = models.User(
-        name=member.name,
-        email=temp_email,
-        hashed_password="",  # No password for pending users
-        family_id=family_id,
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-    return db_user
 
 def get_chores_for_user_today(db: Session, user_id: int):
     """
