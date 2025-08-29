@@ -33,6 +33,7 @@ class ChoreCreate(BaseModel):
 # Schema for updating a chore (what the API receives)
 class ChoreUpdate(BaseModel):
     status: Optional[str] = None
+    due_date: Optional[datetime.date] = None
 
 # Schema for reading/returning a chore (what the API sends)
 class Chore(BaseModel):

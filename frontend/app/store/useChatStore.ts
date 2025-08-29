@@ -7,7 +7,7 @@ import {
   updateFamilyDescription,
   addFamilyMembers,
   getTodayBriefing,
-  updateChoreStatus,
+  updateChore,
   createChore,
   getChores,
   logout,
@@ -19,31 +19,26 @@ interface Message {
   sender: 'agent' | 'user';
 }
 
-// Add a new state to manage the multi-step invitation flow
 type OnboardingStep = 'description' | 'members' | 'done';
-type ConversationState = 'idle' | 'awaiting_email';
+type ConversationState = 'idle' | 'awaiting_email' | 'awaiting_postpone_confirm';
 
 interface ChatState {
-  // State
   isLoading: boolean;
   currentUser: User | null;
   family: Family | null;
   messages: Message[];
   onboardingStep: OnboardingStep;
   pendingChores: Chore[];
-  // State for conversational context
   conversationState: ConversationState;
   pendingMemberName: string | null;
-
-
-  // Actions
+  choreToPostpone: Chore | null;
   initialize: (router: any) => Promise<void>;
   handleSendMessage: (inputValue: string) => Promise<void>;
   handleLogout: (router: any) => Promise<void>;
+  fetchAndUpdateChores: () => Promise<void>;
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
-  // Initial State
   isLoading: true,
   currentUser: null,
   family: null,
@@ -52,21 +47,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   pendingChores: [],
   conversationState: 'idle',
   pendingMemberName: null,
+  choreToPostpone: null,
 
-  // --- ACTIONS ---
+  fetchAndUpdateChores: async () => {
+      const allChores = await getChores();
+      set({ pendingChores: allChores.filter(c => c.status === 'pending') });
+  },
 
   initialize: async (router) => {
     try {
       set({ isLoading: true });
       const user = await getCurrentUser();
       const familyData = await getFamily(user.family_id);
-      const allChores = await getChores();
       const todayChores = await getTodayBriefing();
       
+      await get().fetchAndUpdateChores();
+
       set({
         currentUser: user,
         family: familyData,
-        pendingChores: allChores.filter(c => c.status === 'pending'),
       });
 
       if (!familyData.description) {
@@ -93,7 +92,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   handleSendMessage: async (inputValue) => {
-    const { currentUser, family, onboardingStep, messages, conversationState, pendingMemberName } = get();
+    const { currentUser, family, messages, onboardingStep, conversationState, pendingMemberName, choreToPostpone, fetchAndUpdateChores } = get();
     if (inputValue.trim() === '' || !currentUser || !family) return;
 
     const userMessage: Message = { text: inputValue, sender: 'user' };
@@ -113,17 +112,39 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         return;
     }
+    
+    if (conversationState === 'awaiting_postpone_confirm' && choreToPostpone) {
+        if (['yes', 'yep', 'yeah', 'do it'].some(w => lowercasedInput.includes(w))) {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            const newDueDate = tomorrow.toISOString().split('T')[0];
 
+            try {
+                await updateChore(choreToPostpone.id, { due_date: newDueDate });
+                await fetchAndUpdateChores();
+                const agentMessage: Message = { text: "Okay, I've moved it to tomorrow for you.", sender: 'agent' };
+                set(state => ({
+                    messages: [...state.messages, agentMessage],
+                    conversationState: 'idle',
+                    choreToPostpone: null
+                }));
+            } catch (error) {
+                const errorMessage: Message = { text: "Sorry, I couldn't update the chore. Please try again.", sender: 'agent' };
+                set({ messages: [...get().messages, errorMessage], conversationState: 'idle', choreToPostpone: null });
+            }
+        } else {
+            const agentMessage: Message = { text: "Okay, I'll leave it as is for now.", sender: 'agent' };
+            set({ messages: [...get().messages, agentMessage], conversationState: 'idle', choreToPostpone: null });
+        }
+        return;
+    }
 
     // --- Onboarding Logic ---
     if (onboardingStep === 'description') {
       try {
         const updatedFamily = await updateFamilyDescription(family.id, inputValue);
         set({ family: updatedFamily, onboardingStep: 'members' });
-        const agentMessage: Message = { 
-          text: "Great, thank you! Now, who are the members of your family? (You can list them separated by commas)", 
-          sender: 'agent' 
-        };
+        const agentMessage: Message = { text: "Great, thank you! Now, who are the members of your family? (You can list them separated by commas)", sender: 'agent' };
         set({ messages: [...get().messages, agentMessage] });
       } catch (error) {
         const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
@@ -148,9 +169,51 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     
     // --- Regular Chat Logic ---
-    const inviteKeywords = ['invite', 'add'];
+    
+    // THE FIX: Made keywords less restrictive.
+    const postponeKeywords = ["can't", "cannot", "won't", "postpone"];
+    if (postponeKeywords.some(keyword => lowercasedInput.includes(keyword))) {
+        const stopWords = ['a', 'an', 'the', 'it', 'is', 'my'];
+        const significantChoreWords = (choreDesc: string) => 
+            choreDesc.toLowerCase().split(' ').filter(word => !stopWords.includes(word) && word.length > 2);
+
+        const chore = get().pendingChores.find(c => {
+            const keywords = significantChoreWords(c.description);
+            return keywords.length > 0 && keywords.every(kw => lowercasedInput.includes(kw));
+        });
+        
+        if (chore) {
+            set({ conversationState: 'awaiting_postpone_confirm', choreToPostpone: chore });
+            const agentMessage: Message = { text: `No problem. Should I move "${chore.description}" to tomorrow?`, sender: 'agent' };
+            set({ messages: [...get().messages, agentMessage] });
+        } else {
+            const agentMessage: Message = { text: "I'm not sure which chore you mean. Can you be more specific?", sender: 'agent' };
+            set({ messages: [...get().messages, agentMessage] });
+        }
+        return;
+    }
+    
+    const addChoreKeywords = ['add chore', 'new task', 'add to list'];
+    if (addChoreKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
+        const description = inputValue.replace(new RegExp(addChoreKeywords.join('|'), 'i'), '').trim();
+        if (description) {
+            try {
+                await createChore({ description });
+                await fetchAndUpdateChores();
+                set(state => ({ 
+                    messages: [...state.messages, { text: `Okay, I've added "${description}" to the list.`, sender: 'agent' }]
+                }));
+            } catch (error) {
+                const errorMessage: Message = { text: "Sorry, I couldn't add that chore.", sender: 'agent' };
+                set({ messages: [...get().messages, errorMessage] });
+            }
+            return;
+        }
+    }
+    
+    const inviteKeywords = ['invite', 'add member'];
     if (inviteKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
-        const name = inputValue.split(' ').slice(1).join(' ').trim();
+        const name = inputValue.replace(new RegExp(inviteKeywords.join('|'), 'i'), '').trim();
         if (name) {
             set({ conversationState: 'awaiting_email', pendingMemberName: name });
             const agentMessage: Message = { text: `Sure, what is ${name}'s email address?`, sender: 'agent' };
@@ -159,8 +222,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
     }
     
-    // Fallback message for now
-    const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };
+    const agentMessage: Message = { text: "I'm not sure how to help with that yet.", sender: 'agent' };
     set({ messages: [...get().messages, agentMessage] });
   },
   
@@ -170,7 +232,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       router.push('/');
     } catch (error) {
       console.error("Logout failed", error);
-      router.push('/'); // Force redirect even if logout fails
+      router.push('/');
     }
   },
 }));
+

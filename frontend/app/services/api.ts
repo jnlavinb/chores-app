@@ -74,14 +74,14 @@ export const getTodayBriefing = async (): Promise<Chore[]> => {
   return response.json();
 };
 
-export const updateChoreStatus = async (
+export const updateChore = async (
   choreId: number,
-  status: string,
+  choreData: { status?: string; due_date?: string },
 ): Promise<Chore> => {
-  const response = await fetch(`${API_URL}/chores/${choreId}`, getFetchOptions('PATCH', { status }));
+  const response = await fetch(`${API_URL}/chores/${choreId}`, getFetchOptions('PATCH', choreData));
 
   if (!response.ok) {
-    throw new Error('Failed to update chore status');
+    throw new Error('Failed to update chore');
   }
 
   return response.json();
@@ -114,7 +114,6 @@ export const createChore = async (
 
 // New function for logging out
 export const logout = async (): Promise<void> => {
-    // We will create this endpoint in the backend next
     const response = await fetch(`${API_URL}/logout`, {
         method: 'POST',
         credentials: 'include',

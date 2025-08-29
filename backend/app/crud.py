@@ -150,6 +150,19 @@ def get_chore(db: Session, chore_id: int):
     """
     return db.query(models.Chore).filter(models.Chore.id == chore_id).first()
 
+def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
+    """
+    Updates a chore's properties, like status or due_date.
+    """
+    db_chore = get_chore(db, chore_id)
+    if db_chore:
+        update_data = chore_update.dict(exclude_unset=True)
+        for key, value in update_data.items():
+            setattr(db_chore, key, value)
+        db.commit()
+        db.refresh(db_chore)
+    return db_chore
+
 def create_chore(db: Session, chore: schemas.ChoreCreate, family_id: int):
     """
     Creates a new chore for a family.
