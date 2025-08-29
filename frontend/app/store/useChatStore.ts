@@ -19,14 +19,22 @@ interface Message {
   sender: 'agent' | 'user';
 }
 
+// Add a new state to manage the multi-step invitation flow
+type OnboardingStep = 'description' | 'members' | 'done';
+type ConversationState = 'idle' | 'awaiting_email';
+
 interface ChatState {
   // State
   isLoading: boolean;
   currentUser: User | null;
   family: Family | null;
   messages: Message[];
-  onboardingStep: 'description' | 'members' | 'done';
+  onboardingStep: OnboardingStep;
   pendingChores: Chore[];
+  // State for conversational context
+  conversationState: ConversationState;
+  pendingMemberName: string | null;
+
 
   // Actions
   initialize: (router: any) => Promise<void>;
@@ -42,6 +50,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
   onboardingStep: 'done',
   pendingChores: [],
+  conversationState: 'idle',
+  pendingMemberName: null,
 
   // --- ACTIONS ---
 
@@ -83,13 +93,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   handleSendMessage: async (inputValue) => {
-    const { currentUser, family, onboardingStep, pendingChores, messages } = get();
+    const { currentUser, family, onboardingStep, messages, conversationState, pendingMemberName } = get();
     if (inputValue.trim() === '' || !currentUser || !family) return;
 
     const userMessage: Message = { text: inputValue, sender: 'user' };
     set({ messages: [...messages, userMessage] });
-
+    
     const lowercasedInput = inputValue.toLowerCase();
+    
+    // --- State-based conversation logic ---
+    if (conversationState === 'awaiting_email' && pendingMemberName) {
+        try {
+            await addFamilyMembers(family.id, [{ name: pendingMemberName, email: inputValue }]);
+            const agentMessage: Message = { text: `Done! I've sent an invitation to ${pendingMemberName}.`, sender: 'agent' };
+            set({ messages: [...get().messages, agentMessage], conversationState: 'idle', pendingMemberName: null });
+        } catch (error) {
+            const errorMessage: Message = { text: "Sorry, I couldn't send the invitation. Please check the email and try again.", sender: 'agent' };
+            set({ messages: [...get().messages, errorMessage], conversationState: 'idle', pendingMemberName: null });
+        }
+        return;
+    }
+
 
     // --- Onboarding Logic ---
     if (onboardingStep === 'description') {
@@ -124,6 +148,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     
     // --- Regular Chat Logic ---
+    const inviteKeywords = ['invite', 'add'];
+    if (inviteKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
+        const name = inputValue.split(' ').slice(1).join(' ').trim();
+        if (name) {
+            set({ conversationState: 'awaiting_email', pendingMemberName: name });
+            const agentMessage: Message = { text: `Sure, what is ${name}'s email address?`, sender: 'agent' };
+            set({ messages: [...get().messages, agentMessage] });
+            return;
+        }
+    }
     
     // Fallback message for now
     const agentMessage: Message = { text: "I've received your message. The full chat logic is still being built.", sender: 'agent' };

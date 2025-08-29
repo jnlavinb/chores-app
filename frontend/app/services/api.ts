@@ -49,7 +49,8 @@ export const updateFamilyDescription = async (
 
 export const addFamilyMembers = async (
   familyId: number,
-  members: { name: string }[],
+  // THE FIX: Allow an optional email property
+  members: { name: string; email?: string }[],
 ): Promise<User[]> => {
   const response = await fetch(`${API_URL}/families/${familyId}/members`, getFetchOptions('POST', members));
 
