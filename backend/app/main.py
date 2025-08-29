@@ -52,14 +52,13 @@ def get_current_user(access_token: Optional[str] = Cookie(None), db: Session = D
         raise credentials_exception
     
     try:
-        # THE FIX: Use the access_token from the cookie directly. No "Bearer" prefix or splitting needed.
         token = access_token
         payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
         email: str = payload.get("sub")
         if email is None:
             raise credentials_exception
         token_data = schemas.TokenData(email=email)
-    except JWTError: # We no longer need to catch IndexError
+    except JWTError: 
         raise credentials_exception
     
     user = db.query(models.User).filter(models.User.email == token_data.email).first()
@@ -140,31 +139,15 @@ def login_for_access_token(response: Response, db: Session = Depends(get_db), fo
         secure=False,
         path='/',
         max_age=auth.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        domain="localhost" # Add this line
+        domain="localhost" 
     )
     return {"message": "Login successful"}
 
-
-
 @app.post("/users/", response_model=schemas.User)
 def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
-    if db_user:
+    db_user = crud.create_user(db=db, user=user)
+    if db_user is None:
         raise HTTPException(status_code=400, detail="Email already registered")
-    hashed_password = auth.get_password_hash(user.password)
-    new_family = models.Family(name=f"{user.name}'s Family")
-    db.add(new_family)
-    db.commit()
-    db.refresh(new_family)
-    db_user = models.User(
-        email=user.email, 
-        name=user.name, 
-        hashed_password=hashed_password,
-        family_id=new_family.id
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
     return db_user
 
 @app.get("/users/me/", response_model=schemas.User)
@@ -233,6 +216,6 @@ def logout(response: Response):
         samesite='lax', 
         secure=False, 
         path='/',
-        domain="localhost" # Add this line
+        domain="localhost" 
     )
     return {"message": "Logout successful"}

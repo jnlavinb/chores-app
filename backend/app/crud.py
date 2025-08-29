@@ -17,7 +17,13 @@ def get_user_by_email(db: Session, email: str):
 def create_user(db: Session, user: schemas.UserCreate):
     """
     Creates a new user and a new family for that user.
+    First, it checks if a user with the same email already exists.
     """
+    # Check for existing user
+    existing_user = get_user_by_email(db, user.email)
+    if existing_user:
+        return None # Indicate that the user already exists
+
     # Hash the password before saving it
     hashed_password = pwd_context.hash(user.password)
 
