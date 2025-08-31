@@ -1,6 +1,8 @@
 # backend/app/main.py
 
-from fastapi import FastAPI, Depends, HTTPException, status, Response, Cookie 
+import time
+import logging
+from fastapi import FastAPI, Depends, HTTPException, status, Response, Cookie, Request 
 from typing import Optional
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -13,8 +15,35 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import models, schemas, auth, crud
 from .database import SessionLocal, engine
+from .logging_config import setup_logging
+
+setup_logging()
+logger = logging.getLogger(__name__)
 
 app = FastAPI()
+
+# --- Middleware for Request Logging ---
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start_time = time.time()
+    
+    response = await call_next(request)
+    
+    process_time = (time.time() - start_time) * 1000
+    formatted_process_time = '{0:.2f}'.format(process_time)
+    
+    logger.info(
+        "Request processed",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "process_time_ms": formatted_process_time,
+            "client_host": request.client.host,
+        }
+    )
+    
+    return response
 
 # --- CORS Configuration ---
 origins = [
