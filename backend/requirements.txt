@@ -1,4 +1,5 @@
 # backend/requirements.txt
+
 fastapi
 uvicorn[standard]
 pydantic
@@ -6,10 +7,14 @@ pydantic
 # ORM and Database
 sqlalchemy
 psycopg2-binary
-alembic  
+alembic
 
 # Password Hashing & Security (with compatible versions)
 passlib==1.7.4
 bcrypt==3.2.0
 python-jose[cryptography]
 python-multipart
+
+# Testing
+pytest
+httpx

@@ -1,6 +1,6 @@
 # backend/app/schemas.py
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 import datetime
 
@@ -21,8 +21,7 @@ class User(BaseModel):
     status: str
     created_at: datetime.datetime
 
-    class Config:
-        from_attributes = True # Allows Pydantic to read data from ORM objects
+    model_config = ConfigDict(from_attributes=True)
 
 # Schema for creating a chore (what the API receives)
 class ChoreCreate(BaseModel):
@@ -46,8 +45,8 @@ class Chore(BaseModel):
     created_at: datetime.datetime
     updated_at: Optional[datetime.datetime] = None
 
-    class Config:
-        from_attributes = True # Allows Pydantic to read data from ORM objects
+model_config = ConfigDict(from_attributes=True)
+
 
 class Token(BaseModel):
     access_token: str
@@ -74,8 +73,7 @@ class Family(FamilyBase):
     created_at: datetime.datetime
     users: list[User] = []
 
-    class Config:
-        from_attributes = True
+model_config = ConfigDict(from_attributes=True)
 
 class MemberCreate(BaseModel):
     name: str
