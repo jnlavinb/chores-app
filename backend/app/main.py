@@ -139,8 +139,7 @@ def login_for_access_token(response: Response, db: Session = Depends(get_db), fo
         samesite='lax',
         secure=False,
         path='/',
-        max_age=auth.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        domain="localhost" # Add this line
+        max_age=auth.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
     return {"message": "Login successful"}
 
@@ -216,7 +215,6 @@ def logout(response: Response):
         key="access_token", 
         samesite='lax', 
         secure=False, 
-        path='/',
-        domain="localhost" # Add this line
+        path='/'
     )
     return {"message": "Logout successful"}

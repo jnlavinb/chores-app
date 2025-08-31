@@ -41,3 +41,50 @@ def test_read_root():
     response = client.get("/")
     assert response.status_code == 200
     assert response.json() == {"Status": "API is running"}
+
+
+def test_create_user_and_login():
+    """
+    Tests creating a new user and then logging in with that user's credentials.
+    """
+    # Part 1: Create a new user
+    user_data = {
+        "name": "Test User",
+        "email": "testuser@example.com",
+        "password": "testpassword123"
+    }
+    response_create = client.post("/users/", json=user_data)
+    
+    assert response_create.status_code == 200
+    created_user = response_create.json()
+    assert created_user["email"] == user_data["email"]
+    assert "id" in created_user
+    
+    # Part 2: Log in with the new user
+    login_data = {
+        "username": user_data["email"],
+        "password": user_data["password"]
+    }
+    response_login = client.post("/token", data=login_data)
+    
+    assert response_login.status_code == 200
+    assert "access_token" in response_login.cookies
+    assert response_login.json() == {"message": "Login successful"}
+
+def test_create_user_duplicate_email():
+    """
+    Tests that creating a user with a duplicate email fails.
+    """
+    user_data = {
+        "name": "Another Test User",
+        "email": "another@example.com",
+        "password": "password123"
+    }
+    # First creation should succeed
+    response1 = client.post("/users/", json=user_data)
+    assert response1.status_code == 200
+
+    # Second creation with the same email should fail
+    response2 = client.post("/users/", json=user_data)
+    assert response2.status_code == 400
+    assert response2.json() == {"detail": "Email already registered"}
