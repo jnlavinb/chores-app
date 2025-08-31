@@ -120,7 +120,7 @@ The backend uses `pytest` for unit and integration testing.
 2.  Run all backend tests by executing the following command in your terminal:
     ```bash
     # Replace 'chore-app_backend_1' with your actual container name if it differs
-    sudo docker exec -it chore-app-backend-1 pytest
+    sudo docker exec -it chore-app_backend_1 pytest
     ```
 
 ### Frontend Testing
