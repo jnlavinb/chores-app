@@ -106,3 +106,33 @@ After making changes to your SQLAlchemy models in `backend/app/models.py`, you n
     ```
 3.  The new migration script will be created in `backend/alembic/versions/`. When you restart the containers, this migration will be applied automatically.
 
+---
+
+## 🧪 Testing
+
+This project includes automated tests for both the frontend and backend to ensure code quality and prevent regressions.
+
+### Backend Testing
+
+The backend uses `pytest` for unit and integration testing.
+
+1.  Make sure your Docker containers are running.
+2.  Run all backend tests by executing the following command in your terminal:
+    ```bash
+    # Replace 'chore-app_backend_1' with your actual container name if it differs
+    sudo docker exec -it chore-app-backend-1 pytest
+    ```
+
+### Frontend Testing
+
+The frontend uses `Jest` and `React Testing Library` for component testing.
+
+1.  Navigate to the frontend directory:
+    ```bash
+    cd frontend
+    ```
+2.  Run the tests in interactive "watch mode":
+    ```bash
+    npm test
+    ```
+
