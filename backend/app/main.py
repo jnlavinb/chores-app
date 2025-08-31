@@ -14,8 +14,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import models, schemas, auth, crud
 from .database import SessionLocal, engine
 
-models.Base.metadata.create_all(bind=engine)
-
 app = FastAPI()
 
 # --- CORS Configuration ---

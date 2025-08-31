@@ -15,6 +15,7 @@ This project is built as a **modular monolith** within a **monorepo**, clearly s
 * **Frontend**: Next.js (React & TypeScript)
 * **Backend**: FastAPI (Python)
 * **Database**: PostgreSQL
+* **Migrations**: Alembic (Python)
 * **Development Environment**: Docker & Docker Compose
 * **Reverse Proxy**: Nginx
 * **AI / Logic**: Custom layered architecture (see details below)
@@ -84,10 +85,24 @@ Follow these steps to set up the complete development environment on your local 
     ```bash
     sudo docker-compose up --build
     ```
+    The backend service will automatically run any pending database migrations on startup.
 
 4.  **Ready!**
     Once the services are running, you can access the entire application at a single address:
     * 🌐 **Application URL:** `http://localhost`
 
     The Nginx reverse proxy will automatically route traffic to the appropriate frontend or backend service.
+
+
+### Generating Database Migrations
+
+After making changes to your SQLAlchemy models in `backend/app/models.py`, you need to generate a new migration script.
+
+1.  Make sure your containers are running (`sudo docker-compose up`).
+2.  In a new terminal, run the following command to generate the migration script:
+    ```bash
+    # Replace 'chore-app-backend-1' with your actual backend container name if it's different
+    sudo docker exec -it chore-app_backend_1 alembic revision --autogenerate -m "Your descriptive migration message"
+    ```
+3.  The new migration script will be created in `backend/alembic/versions/`. When you restart the containers, this migration will be applied automatically.
 
