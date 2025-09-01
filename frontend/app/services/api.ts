@@ -136,3 +136,14 @@ export const getCurrentUser = async (): Promise<User> => {
 
   return response.json();
 };
+
+export const sendMessageToChat = async (message: string): Promise<string> => {
+  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
+
+  if (!response.ok) {
+    throw new Error('Failed to send message');
+  }
+
+  const data = await response.json();
+  return data.reply; // Devuelve solo el texto de la respuesta
+};

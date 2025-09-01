@@ -11,7 +11,8 @@ import {
   createChore,
   getChores,
   logout,
-  getCurrentUser
+  getCurrentUser,
+  sendMessageToChat
 } from '../services/api';
 
 interface Message {
@@ -91,139 +92,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  handleSendMessage: async (inputValue) => {
-    const { currentUser, family, messages, onboardingStep, conversationState, pendingMemberName, choreToPostpone, fetchAndUpdateChores } = get();
-    if (inputValue.trim() === '' || !currentUser || !family) return;
+    handleSendMessage: async (inputValue) => {
+    const { messages } = get();
+    if (inputValue.trim() === '') return;
 
+    // 1. Añade el mensaje del usuario a la UI inmediatamente
     const userMessage: Message = { text: inputValue, sender: 'user' };
     set({ messages: [...messages, userMessage] });
-    
-    const lowercasedInput = inputValue.toLowerCase();
-    
-    // --- State-based conversation logic ---
-    if (conversationState === 'awaiting_email' && pendingMemberName) {
-        try {
-            await addFamilyMembers(family.id, [{ name: pendingMemberName, email: inputValue }]);
-            const agentMessage: Message = { text: `Done! I've sent an invitation to ${pendingMemberName}.`, sender: 'agent' };
-            set({ messages: [...get().messages, agentMessage], conversationState: 'idle', pendingMemberName: null });
-        } catch (error) {
-            const errorMessage: Message = { text: "Sorry, I couldn't send the invitation. Please check the email and try again.", sender: 'agent' };
-            set({ messages: [...get().messages, errorMessage], conversationState: 'idle', pendingMemberName: null });
-        }
-        return;
-    }
-    
-    if (conversationState === 'awaiting_postpone_confirm' && choreToPostpone) {
-        if (['yes', 'yep', 'yeah', 'do it'].some(w => lowercasedInput.includes(w))) {
-            const tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            const newDueDate = tomorrow.toISOString().split('T')[0];
 
-            try {
-                await updateChore(choreToPostpone.id, { due_date: newDueDate });
-                await fetchAndUpdateChores();
-                const agentMessage: Message = { text: "Okay, I've moved it to tomorrow for you.", sender: 'agent' };
-                set(state => ({
-                    messages: [...state.messages, agentMessage],
-                    conversationState: 'idle',
-                    choreToPostpone: null
-                }));
-            } catch (error) {
-                const errorMessage: Message = { text: "Sorry, I couldn't update the chore. Please try again.", sender: 'agent' };
-                set({ messages: [...get().messages, errorMessage], conversationState: 'idle', choreToPostpone: null });
-            }
-        } else {
-            const agentMessage: Message = { text: "Okay, I'll leave it as is for now.", sender: 'agent' };
-            set({ messages: [...get().messages, agentMessage], conversationState: 'idle', choreToPostpone: null });
-        }
-        return;
-    }
+    try {
+      // 2. Llama al nuevo endpoint del backend
+      const agentReplyText = await sendMessageToChat(inputValue);
 
-    // --- Onboarding Logic ---
-    if (onboardingStep === 'description') {
-      try {
-        const updatedFamily = await updateFamilyDescription(family.id, inputValue);
-        set({ family: updatedFamily, onboardingStep: 'members' });
-        const agentMessage: Message = { text: "Great, thank you! Now, who are the members of your family? (You can list them separated by commas)", sender: 'agent' };
-        set({ messages: [...get().messages, agentMessage] });
-      } catch (error) {
-        const errorMessage: Message = { text: "Sorry, I had trouble saving that. Please try again.", sender: 'agent' };
-        set({ messages: [...get().messages, errorMessage] });
-      }
-      return;
-    }
+      // 3. Crea el mensaje del agente con la respuesta del backend
+      const agentMessage: Message = { text: agentReplyText, sender: 'agent' };
 
-    if (onboardingStep === 'members') {
-       const memberNames = inputValue.split(',').map((name: string) => name.trim()).filter((name: string) => name);
-       const members = memberNames.map((name: string) => ({ name }));
-       try {
-         await addFamilyMembers(family.id, members);
-         set({ onboardingStep: 'done' });
-         const agentMessage: Message = { text: "Perfect! I've added everyone. How can I help you today?", sender: 'agent' };
-         set({ messages: [...get().messages, agentMessage] });
-       } catch (error) {
-         const errorMessage: Message = { text: "Sorry, I had trouble adding them. Please try again.", sender: 'agent' };
-         set({ messages: [...get().messages, errorMessage] });
-       }
-       return;
-    }
-    
-    // --- Regular Chat Logic ---
-    
-    // THE FIX: Made keywords less restrictive.
-    const postponeKeywords = ["can't", "cannot", "won't", "postpone"];
-    if (postponeKeywords.some(keyword => lowercasedInput.includes(keyword))) {
-        const stopWords = ['a', 'an', 'the', 'it', 'is', 'my'];
-        const significantChoreWords = (choreDesc: string) => 
-            choreDesc.toLowerCase().split(' ').filter(word => !stopWords.includes(word) && word.length > 2);
+      // 4. Actualiza la UI con la respuesta del agente
+      set(state => ({ messages: [...state.messages, agentMessage] }));
 
-        const chore = get().pendingChores.find(c => {
-            const keywords = significantChoreWords(c.description);
-            return keywords.length > 0 && keywords.every(kw => lowercasedInput.includes(kw));
-        });
-        
-        if (chore) {
-            set({ conversationState: 'awaiting_postpone_confirm', choreToPostpone: chore });
-            const agentMessage: Message = { text: `No problem. Should I move "${chore.description}" to tomorrow?`, sender: 'agent' };
-            set({ messages: [...get().messages, agentMessage] });
-        } else {
-            const agentMessage: Message = { text: "I'm not sure which chore you mean. Can you be more specific?", sender: 'agent' };
-            set({ messages: [...get().messages, agentMessage] });
-        }
-        return;
+    } catch (error) {
+      // 5. Maneja cualquier error de la API
+      console.error("Failed to send message:", error);
+      const errorMessage: Message = { 
+        text: "Sorry, I couldn't get a response. Please try again.", 
+        sender: 'agent' 
+      };
+      set(state => ({ messages: [...state.messages, errorMessage] }));
     }
-    
-    const addChoreKeywords = ['add chore', 'new task', 'add to list'];
-    if (addChoreKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
-        const description = inputValue.replace(new RegExp(addChoreKeywords.join('|'), 'i'), '').trim();
-        if (description) {
-            try {
-                await createChore({ description });
-                await fetchAndUpdateChores();
-                set(state => ({ 
-                    messages: [...state.messages, { text: `Okay, I've added "${description}" to the list.`, sender: 'agent' }]
-                }));
-            } catch (error) {
-                const errorMessage: Message = { text: "Sorry, I couldn't add that chore.", sender: 'agent' };
-                set({ messages: [...get().messages, errorMessage] });
-            }
-            return;
-        }
-    }
-    
-    const inviteKeywords = ['invite', 'add member'];
-    if (inviteKeywords.some(keyword => lowercasedInput.startsWith(keyword))) {
-        const name = inputValue.replace(new RegExp(inviteKeywords.join('|'), 'i'), '').trim();
-        if (name) {
-            set({ conversationState: 'awaiting_email', pendingMemberName: name });
-            const agentMessage: Message = { text: `Sure, what is ${name}'s email address?`, sender: 'agent' };
-            set({ messages: [...get().messages, agentMessage] });
-            return;
-        }
-    }
-    
-    const agentMessage: Message = { text: "I'm not sure how to help with that yet.", sender: 'agent' };
-    set({ messages: [...get().messages, agentMessage] });
   },
   
   handleLogout: async (router) => {

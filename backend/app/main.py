@@ -13,7 +13,7 @@ from typing import List
 # Import the CORS middleware
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import models, schemas, auth, crud
+from . import models, schemas, auth, crud, chat_logic
 from .database import SessionLocal, engine
 from .logging_config import setup_logging
 
@@ -237,6 +237,22 @@ def get_today_briefing(
     """
     return crud.get_chores_for_user_today(db=db, user_id=current_user.id)
 
+@app.post("/chat", response_model=schemas.ChatResponse)
+def handle_chat(
+    chat_request: schemas.ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Endpoint central para procesar todos los mensajes conversacionales.
+    """
+    # Llama a la lógica centralizada para obtener la respuesta
+    reply_text = chat_logic.process_message(
+        message=chat_request.message,
+        current_user=current_user,
+        db=db
+    )
+    return schemas.ChatResponse(reply=reply_text)
 
 @app.post("/logout")
 def logout(response: Response):

@@ -78,3 +78,9 @@ model_config = ConfigDict(from_attributes=True)
 class MemberCreate(BaseModel):
     name: str
     email: Optional[str] = None
+
+class ChatRequest(BaseModel):
+    message: str
+
+class ChatResponse(BaseModel):
+    reply: str
