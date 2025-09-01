@@ -4,6 +4,7 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Date
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
+import json 
 
 class Family(Base):
     __tablename__ = "families"
@@ -23,13 +24,14 @@ class User(Base):
     name = Column(String)
     email = Column(String, unique=True, index=True)
     hashed_password = Column(String)
-    # NEW: Add a status field to track user state
-    status = Column(String, default="active") # e.g., 'active', 'pending_invitation'
+    status = Column(String, default="active")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    conversation_state = Column(String, nullable=True)
+    conversation_context = Column(Text, nullable=True) # Usaremos Text para guardar un JSON
 
     family_id = Column(Integer, ForeignKey("families.id"))
 
-    # Define la relación: Un usuario pertenece a una familia
     family = relationship("Family", back_populates="users")
 
 class Chore(Base):

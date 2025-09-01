@@ -182,3 +182,16 @@ def get_chores_by_family(db: Session, family_id: int):
     Gets all chores for a given family.
     """
     return db.query(models.Chore).filter(models.Chore.family_id == family_id).all()
+
+def update_user_conversation_state(
+    db: Session, 
+    user: models.User, 
+    state: str | None, 
+    context: str | None
+):
+    """Actualiza el estado y contexto de la conversación para un usuario."""
+    user.conversation_state = state
+    user.conversation_context = context
+    db.commit()
+    db.refresh(user)
+    return user
