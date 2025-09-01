@@ -12,7 +12,7 @@ const getFetchOptions = (method: string, body?: any) => {
     headers: {
       'Content-Type': 'application/json',
     },
-    credentials: 'include', // This is the crucial part!
+    credentials: 'include',
   };
   if (body) {
     options.body = JSON.stringify(body);
@@ -49,7 +49,6 @@ export const updateFamilyDescription = async (
 
 export const addFamilyMembers = async (
   familyId: number,
-  // THE FIX: Allow an optional email property
   members: { name: string; email?: string }[],
 ): Promise<User[]> => {
   const response = await fetch(`${API_URL}/families/${familyId}/members`, getFetchOptions('POST', members));
@@ -112,7 +111,6 @@ export const createChore = async (
   return response.json();
 };
 
-// New function for logging out
 export const logout = async (): Promise<void> => {
     const response = await fetch(`${API_URL}/logout`, {
         method: 'POST',
@@ -137,6 +135,19 @@ export const getCurrentUser = async (): Promise<User> => {
   return response.json();
 };
 
+export const getChatInit = async (): Promise<{ initial_message: string }> => {
+  const response = await fetch(`${API_URL}/chat/init`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to initialize chat');
+  }
+
+  return response.json();
+};
+
 export const sendMessageToChat = async (message: string): Promise<string> => {
   const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
 
@@ -145,5 +156,5 @@ export const sendMessageToChat = async (message: string): Promise<string> => {
   }
 
   const data = await response.json();
-  return data.reply; // Devuelve solo el texto de la respuesta
+  return data.reply;
 };

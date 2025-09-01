@@ -237,6 +237,18 @@ def get_today_briefing(
     """
     return crud.get_chores_for_user_today(db=db, user_id=current_user.id)
 
+@app.get("/chat/init", response_model=schemas.ChatInitResponse)
+def get_chat_initialization(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Determina el mensaje inicial para el chat.
+    Inicia el flujo de onboarding si es necesario.
+    """
+    initial_message = chat_logic.get_initial_message(db=db, current_user=current_user)
+    return schemas.ChatInitResponse(initial_message=initial_message)
+
 @app.post("/chat", response_model=schemas.ChatResponse)
 def handle_chat(
     chat_request: schemas.ChatRequest,
