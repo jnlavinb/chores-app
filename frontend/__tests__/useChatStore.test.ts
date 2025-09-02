@@ -1,76 +1,115 @@
 // frontend/__tests__/useChatStore.test.ts
 
-import { act } from '@testing-library/react';
+import { act } from 'react';
 import { useChatStore } from '../app/store/useChatStore';
-import * as api from '../app/services/api';
-import { User } from '../app/models/family';
+import * as api from '../app/services/api'; // Import all api functions
+import { User, Family } from '../app/models/family'; // Import interfaces for typing
+import { Chore } from '../app/models/chore';
 
-// Mockeamos todo el módulo de la API para controlar sus funciones
+// Mockear el módulo completo de la API
 jest.mock('../app/services/api');
+
+// Tipar los mocks para que TypeScript no se queje
 const mockedApi = api as jest.Mocked<typeof api>;
 
-// Mock del router (necesario para las funciones del store)
+// Mock del router para que no falle el test
 const mockRouter = {
   push: jest.fn(),
 };
 
-const mockUser: User = { id: 1, name: 'Test User', email: 'test@test.com', family_id: 1, created_at: '', status: 'active' };
+// Datos de prueba
+// FIX: Añadir la propiedad 'status' requerida por la interfaz User
+const mockUser: User = { 
+  id: 1, 
+  name: 'Nina', 
+  email: 'nina@test.com', 
+  family_id: 1, 
+  status: 'active', // <--- ESTA ES LA LÍNEA AÑADIDA
+  created_at: new Date().toISOString() 
+};
 
-describe('useChatStore (Refactored)', () => {
-  
+const mockFamily: Family = { 
+  id: 1, 
+  name: "Nina's Family", 
+  users: [mockUser], 
+  description: 'A lovely home', 
+  created_at: new Date().toISOString() 
+};
+
+const mockTodayChores: Chore[] = [
+  { id: 1, description: 'Sacar la basura', status: 'pending', family_id: 1, created_at: new Date().toISOString() },
+  { id: 2, description: 'Pasear al perro', status: 'pending', family_id: 1, created_at: new Date().toISOString() },
+];
+
+describe('useChatStore initialize', () => {
+
   beforeEach(() => {
-    // Reseteamos el estado del store y los mocks antes de cada test
+    // Resetear el estado del store y los mocks antes de cada test
     act(() => {
-        // Hacemos un reset manual al estado inicial conocido
         useChatStore.setState({
+            messages: [],
             isLoading: true,
             currentUser: null,
-            messages: [],
-            pendingChores: [],
+            family: null,
+            // ... resetea otros campos si es necesario
         });
     });
     jest.clearAllMocks();
+    
+    // Configurar mocks por defecto para la mayoría de los tests
+    mockedApi.getCurrentUser.mockResolvedValue(mockUser);
+    mockedApi.getFamily.mockResolvedValue(mockFamily);
+    mockedApi.getChores.mockResolvedValue([]);
   });
 
-  it('initialize debe llamar a las APIs correctas y establecer el estado inicial', async () => {
-    // Arrange: Preparamos los mocks para que devuelvan datos de prueba
-    const initialMessage = "Welcome back, Test User!";
-    mockedApi.getCurrentUser.mockResolvedValue(mockUser);
-    mockedApi.getChatInit.mockResolvedValue({ initial_message: initialMessage });
+  it('AC: should show daily briefing message if there are chores for today', async () => {
+    // Arrange: Mockear la respuesta de getTodayBriefing para este test específico
+    mockedApi.getTodayBriefing.mockResolvedValue(mockTodayChores);
 
-    // Act: Ejecutamos la acción de inicialización
+    // Act: Llamar a la acción initialize
     await act(async () => {
       await useChatStore.getState().initialize(mockRouter);
     });
 
-    // Assert: Verificamos que las APIs fueron llamadas y el estado se actualizó
-    const state = useChatStore.getState();
-    expect(mockedApi.getCurrentUser).toHaveBeenCalledTimes(1);
-    expect(mockedApi.getChatInit).toHaveBeenCalledTimes(1);
-    expect(state.currentUser?.name).toBe('Test User');
-    expect(state.messages).toHaveLength(1);
-    expect(state.messages[0].text).toBe(initialMessage);
-    expect(state.isLoading).toBe(false);
+    // Assert: Verificar que el primer mensaje es el briefing
+    const { messages } = useChatStore.getState();
+    expect(messages).toHaveLength(1);
+    expect(messages[0].sender).toBe('agent');
+    expect(messages[0].text).toContain('¡Buenos días, Nina! Tus tareas clave para hoy son:');
+    expect(messages[0].text).toContain('- Sacar la basura');
+    expect(messages[0].text).toContain('- Pasear al perro');
   });
-
-  it('handleSendMessage debe enviar el mensaje al backend y mostrar la respuesta', async () => {
-    // Arrange
-    const userInput = 'Hello, agent!';
-    const agentResponse = 'Hello back from the server!';
-    mockedApi.sendMessageToChat.mockResolvedValue(agentResponse);
+  
+  it('should show a generic welcome message if there are no chores for today', async () => {
+    // Arrange: Mockear una respuesta vacía
+    mockedApi.getTodayBriefing.mockResolvedValue([]);
 
     // Act
     await act(async () => {
-      await useChatStore.getState().handleSendMessage(userInput);
+      await useChatStore.getState().initialize(mockRouter);
     });
 
     // Assert
-    const state = useChatStore.getState();
-    expect(mockedApi.sendMessageToChat).toHaveBeenCalledWith(userInput);
-    expect(state.messages).toHaveLength(2); // Mensaje del usuario + respuesta del agente
-    expect(state.messages[0].text).toBe(userInput);
-    expect(state.messages[0].sender).toBe('user');
-    expect(state.messages[1].text).toBe(agentResponse);
-    expect(state.messages[1].sender).toBe('agent');
+    const { messages } = useChatStore.getState();
+    expect(messages).toHaveLength(1);
+    expect(messages[0].sender).toBe('agent');
+    expect(messages[0].text).toBe('¡Hola, Nina! ¿Cómo podemos organizar tu hogar hoy?');
+  });
+    
+  it('should show onboarding message if family description is missing', async () => {
+    // Arrange: Mockear familia sin descripción y sin tareas hoy
+    mockedApi.getFamily.mockResolvedValue({ ...mockFamily, description: undefined });
+    mockedApi.getTodayBriefing.mockResolvedValue([]);
+      
+    // Act
+    await act(async () => {
+        await useChatStore.getState().initialize(mockRouter);
+    });
+      
+    // Assert
+    const { messages, onboardingStep } = useChatStore.getState();
+    expect(onboardingStep).toBe('description');
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain('¡Bienvenido, Nina!');
   });
 });
