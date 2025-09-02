@@ -1,44 +1,72 @@
 // frontend/__tests__/LoginPage.test.tsx
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import LoginPage from '../app/login/page';
 
-// Mock the Next.js router, as the component uses it
+// Mock del router para poder espiar sus funciones
+const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: jest.fn(),
+    push: mockPush,
   }),
 }));
 
-describe('LoginPage', () => {
-  // Test 1: Check if the component renders correctly
-  it('renders the email and password fields', () => {
-    render(<LoginPage />);
+// Mock global de fetch
+global.fetch = jest.fn();
 
-    // Check for the email input by its label
+describe('LoginPage', () => {
+  beforeEach(() => {
+    // Limpiamos los mocks antes de cada test
+    (fetch as jest.Mock).mockClear();
+    mockPush.mockClear();
+  });
+
+  it('renderiza los campos de email y password', () => {
+    render(<LoginPage />);
     expect(screen.getByLabelText(/e-mail/i)).toBeInTheDocument();
-    
-    // Check for the password input by its label
     expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-    
-    // Check for the login button
     expect(screen.getByRole('button', { name: /login/i })).toBeInTheDocument();
   });
 
-  // Test 2: Check the client-side validation
-  it('shows an error message if fields are empty on submit', async () => {
+  it('muestra un error si los campos están vacíos', async () => {
     render(<LoginPage />);
-    
-    // Find the login button
-    const loginButton = screen.getByRole('button', { name: /login/i });
-    
-    // Simulate a user clicking the button
-    fireEvent.click(loginButton);
-    
-    // Check if the error message appears in the document
-    // We use findByText because the message appears asynchronously after the click
-    const errorMessage = await screen.findByText(/both email and password are required/i);
-    expect(errorMessage).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+    expect(await screen.findByText(/both email and password are required/i)).toBeInTheDocument();
+  });
+
+  // --- NUEVO TEST AÑADIDO ---
+  it('llama a la API y redirige a /chat en un login exitoso', async () => {
+    // 1. Mock de una respuesta exitosa
+    (fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ message: 'Login successful' }),
+    });
+
+    render(<LoginPage />);
+
+    // 2. Simular llenado de formulario
+    fireEvent.change(screen.getByLabelText(/e-mail/i), { target: { value: 'test@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'password123' } });
+
+    // 3. Simular clic en el botón
+    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+
+    // 4. Verificar que fetch fue llamado con los datos correctos
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith('/api/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          username: 'test@example.com',
+          password: 'password123',
+        }),
+      });
+    });
+
+    // 5. Verificar que la redirección ocurrió
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/chat');
+    });
   });
 });
