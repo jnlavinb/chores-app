@@ -5,9 +5,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from datetime import date, timedelta
 
-from app.main import app, get_db  # <-- CORRECTED IMPORT
-from app.database import Base      # <-- CORRECTED IMPORT
+# Asegúrate de importar los módulos necesarios
+from app.main import app, get_db
+from app.database import Base
+from app import crud, schemas
 
 # Use an in-memory SQLite database for testing
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
@@ -88,3 +91,55 @@ def test_create_user_duplicate_email():
     response2 = client.post("/users/", json=user_data)
     assert response2.status_code == 400
     assert response2.json() == {"detail": "Email already registered"}
+
+def test_get_today_briefing():
+    """
+    Tests the daily briefing endpoint to ensure it returns only today's pending chores for the user.
+    """
+    db = TestingSessionLocal()
+
+    # 1. Crear un nuevo usuario y familia
+    user_schema = schemas.UserCreate(
+        name="Briefing User",
+        email="briefing@example.com",
+        password="password123"
+    )
+    user = crud.create_user(db, user_schema)
+    assert user is not None
+    assert user.family_id is not None
+
+    # 2. Iniciar sesión para obtener el token de autenticación
+    login_data = {"username": user.email, "password": "password123"}
+    response_login = client.post("/token", data=login_data)
+    assert response_login.status_code == 200
+    
+    # Extraer la cookie de la respuesta de login para usarla en la siguiente petición
+    cookies = response_login.cookies
+
+    # 3. Crear varias tareas para ese usuario
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+
+    # Tarea pendiente para hoy (debería aparecer)
+    crud.create_chore(db, schemas.ChoreCreate(description="Sacar la basura hoy", due_date=today, assignee_id=user.id), family_id=user.family_id)
+    
+    # Tarea completada para hoy (no debería aparecer)
+    chore_completed = crud.create_chore(db, schemas.ChoreCreate(description="Lavar los platos hoy", due_date=today, assignee_id=user.id), family_id=user.family_id)
+    crud.update_chore_status(db, chore_completed.id, "completed")
+
+    # Tarea pendiente para mañana (no debería aparecer)
+    crud.create_chore(db, schemas.ChoreCreate(description="Comprar pan mañana", due_date=tomorrow, assignee_id=user.id), family_id=user.family_id)
+
+    # 4. Llamar al endpoint del briefing
+    response_briefing = client.get("/users/me/today-briefing", cookies=cookies)
+    
+    # 5. Verificar la respuesta
+    assert response_briefing.status_code == 200
+    chores = response_briefing.json()
+    
+    assert len(chores) == 1
+    assert chores[0]["description"] == "Sacar la basura hoy"
+    assert chores[0]["status"] == "pending"
+    assert chores[0]["assignee_id"] == user.id
+
+    db.close()    
