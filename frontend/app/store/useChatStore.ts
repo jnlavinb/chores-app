@@ -8,7 +8,7 @@ import {
   logout,
   getCurrentUser,
   sendMessageToChat,
-  getChatInit // <-- AÑADIR ESTA IMPORTACIÓN
+  getChatInit 
 } from '../services/api';
 
 interface Message {

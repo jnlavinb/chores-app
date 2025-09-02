@@ -6,6 +6,7 @@ export interface User {
   name: string;
   email: string;
   family_id: number;
+  status: string; 
   created_at: string; // Using string for date/time for simplicity
 }
 
