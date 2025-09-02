@@ -46,8 +46,7 @@ export default function SignupPage() {
       }
 
       // Si todo sale bien
-      alert('Sign up successful! Please log in.');
-      router.push('/login');
+      router.push('/login?signup=success');
 
     } catch (error: any) {
       setError(error.message);
