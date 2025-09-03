@@ -106,6 +106,13 @@ After making changes to your SQLAlchemy models in `backend/app/models.py`, you n
     ```
 3.  The new migration script will be created in `backend/alembic/versions/`. When you restart the containers, this migration will be applied automatically.
 
+```bash
+  Important Note: This project uses Alembic to manage database migrations.
+  After pulling new changes with git pull, there may be new migration files.
+  The docker-compose up --build command automatically runs any pending migrations when the backend service starts.
+  Make sure to use it to keep your database schema in sync.
+```
+
 ---
 
 ## 🧪 Testing
