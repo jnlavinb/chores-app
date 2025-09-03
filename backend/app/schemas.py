@@ -1,7 +1,7 @@
 # backend/app/schemas.py
 
-from pydantic import BaseModel, ConfigDict
-from typing import Optional, List
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Optional, List, Any
 import datetime
 
 # Schema for creating a user (what the API receives)
@@ -68,10 +68,13 @@ class FamilyUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
 
-class Family(FamilyBase):
+class Family(BaseModel):
     id: int
     created_at: datetime.datetime
     users: list[User] = []
+    name: str
+    description: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
 
 model_config = ConfigDict(from_attributes=True)
 
@@ -88,8 +91,13 @@ class ChatResponse(BaseModel):
 class ChatInitResponse(BaseModel):
     initial_message: str
 
+
 class ChatMessage(BaseModel):
     text: str
+    conversation_state: Optional[str] = None
+    context: Optional[dict[str, Any]] = None
 
 class ChatResponse(BaseModel):
     text: str
+    next_state: Optional[str] = None
+    context: Optional[dict[str, Any]] = None

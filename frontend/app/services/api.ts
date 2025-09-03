@@ -99,15 +99,23 @@ export const getChores = async (): Promise<Chore[]> => {
   return response.json();
 };
 
+export interface ChatApiResponse {
+  text: string;
+  next_state?: string; 
+  context?: Record<string, any>;
+}
+
 export const postChatMessage = async (
   text: string,
-): Promise<{ text: string }> => {
-  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { text }));
+  conversation_state?: string, 
+  context?: Record<string, any>
+): Promise<ChatApiResponse> => {
+  const body = { text, conversation_state, context }; 
+  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', body));
 
   if (!response.ok) {
     throw new Error('Failed to send message to chat');
   }
-
   return response.json();
 };
 

@@ -2,6 +2,8 @@
 
 import time
 import logging
+import re
+import datetime
 from fastapi import FastAPI, Depends, HTTPException, status, Response, Cookie, Request 
 from typing import Optional
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
@@ -107,51 +109,92 @@ def handle_chat_message(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Procesa un mensaje del usuario y devuelve una respuesta del agente.
+    Procesa un mensaje del usuario, maneja la lógica conversacional y devuelve una respuesta.
     """
     user_input = message.text.lower()
-    
-    query_keywords = ["qué queda", "que queda", "qué falta", "que falta", "tareas pendientes", "que tareas"]
-    completion_keywords = ["listo", "terminé", "ya", "hecho", "completado"]
+    state = message.conversation_state
+    context = message.context or {}
 
-    # --- INTENCIÓN 1: CONSULTAR ESTADO ---
+    # --- Lógica de conversación por estado ---
+    if state == 'awaiting_email':
+        member_name = context.get("pendingMemberName", "La persona")
+        crud.create_family_member(db, schemas.MemberCreate(name=member_name, email=message.text), family_id=current_user.family_id)
+        return schemas.ChatResponse(text=f"¡Hecho! Le he enviado una invitación a {member_name}.")
+
+    if state == 'awaiting_postpone_confirm':
+        chore_id = context.get("choreIdToPostpone")
+        if chore_id and any(w in user_input for w in ['sí', 'si', 'dale', 'ok']):
+            tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+            crud.update_chore(db, chore_id, schemas.ChoreUpdate(due_date=tomorrow))
+            return schemas.ChatResponse(text="Ok, la he movido para mañana.")
+        else:
+            return schemas.ChatResponse(text="Entendido, la dejaré como estaba por ahora.")
+
+    # --- Detección de intenciones ---
+    
+    # Intención: Añadir Tarea (REGEX CORREGIDO Y MEJORADO)
+    add_chore_match = re.match(r"(?:añade|agrega|crea)(?:\s+la\s+tarea(?:\s+de)?)?\s+(.*)", user_input)
+    if add_chore_match:
+        description = add_chore_match.group(1).strip()
+        if description:
+            crud.create_chore(db, schemas.ChoreCreate(description=description), family_id=current_user.family_id)
+            return schemas.ChatResponse(text=f"Ok, he añadido '{description}' a la lista de tareas.")
+
+    # Intención: Consultar estado
+    query_keywords = ["qué queda", "que queda", "qué falta", "que falta", "tareas pendientes", "que tareas"]
     if any(keyword in user_input for keyword in query_keywords):
         all_chores = crud.get_chores_by_family(db, family_id=current_user.family_id)
         pending_chores = [chore for chore in all_chores if chore.status == 'pending']
-
         if not pending_chores:
             return schemas.ChatResponse(text="¡Buenas noticias! No hay ninguna tarea pendiente en este momento.")
         else:
             tasks_list_str = "\n".join([f"- {chore.description}" for chore in pending_chores])
-            reply = f"Claro, estas son las tareas pendientes:\n{tasks_list_str}"
-            return schemas.ChatResponse(text=reply)
+            return schemas.ChatResponse(text=f"Claro, estas son las tareas pendientes:\n{tasks_list_str}")
 
-    # --- INTENCIÓN 2: COMPLETAR TAREA ---
-    elif any(keyword in user_input for keyword in completion_keywords):
-        # --- LA LÍNEA CORREGIDA ESTÁ AQUÍ ---
-        # Ahora busca en todas las tareas de la familia, no solo las del usuario.
+    # Intención: Completar tarea
+    completion_keywords = ["listo", "terminé", "ya", "hecho", "completado"]
+    if any(keyword in user_input for keyword in completion_keywords):
         all_chores = crud.get_chores_by_family(db, family_id=current_user.family_id)
         pending_chores = [chore for chore in all_chores if chore.status == 'pending']
-        
         input_words = set(user_input.split())
         best_match = None
         highest_score = 0
-
         for chore in pending_chores:
             chore_words = set(chore.description.lower().split())
             score = len(input_words.intersection(chore_words))
-            
             if score > highest_score:
                 highest_score = score
                 best_match = chore
-        
         if best_match and highest_score > 0:
             crud.update_chore_status(db, chore_id=best_match.id, status="completed")
             return schemas.ChatResponse(text=f"¡Genial! Ya he marcado '{best_match.description}' como completada.")
         else:
             return schemas.ChatResponse(text="¡Fantástico! Si te referías a una tarea específica, no la encontré, pero confío en ti.")
+            
+    # Intención: Invitar miembro
+    invite_match = re.match(r"(invita a|añade a)\s*(\w+)", user_input)
+    if invite_match:
+        name = invite_match.group(2).strip()
+        return schemas.ChatResponse(text=f"Claro, ¿cuál es el email de {name}?", next_state='awaiting_email', context={"pendingMemberName": name})
+        
+    # Intención: Posponer tarea
+    postpone_keywords = ["no puedo", "posponer", "aplazar"]
+    if any(keyword in user_input for keyword in postpone_keywords):
+        all_chores = crud.get_chores_by_family(db, family_id=current_user.family_id)
+        pending_chores = [chore for chore in all_chores if chore.status == 'pending']
+        input_words = set(user_input.split())
+        best_match = None
+        highest_score = 0
+        for chore in pending_chores:
+            chore_words = set(chore.description.lower().split())
+            score = len(input_words.intersection(chore_words))
+            if score > highest_score:
+                highest_score = score
+                best_match = chore
+        if best_match:
+            return schemas.ChatResponse(text=f"¡No hay problema! ¿Muevo '{best_match.description}' para mañana?", next_state='awaiting_postpone_confirm', context={"choreIdToPostpone": best_match.id})
 
-    # --- RESPUESTA POR DEFECTO ---
+    # Respuesta por defecto
     return schemas.ChatResponse(text="No estoy seguro de cómo ayudarte con eso todavía.")
 
 @app.get("/families/{family_id}", response_model=schemas.Family)
