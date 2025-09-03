@@ -87,3 +87,9 @@ class ChatResponse(BaseModel):
 
 class ChatInitResponse(BaseModel):
     initial_message: str
+
+class ChatMessage(BaseModel):
+    text: str
+
+class ChatResponse(BaseModel):
+    text: str
