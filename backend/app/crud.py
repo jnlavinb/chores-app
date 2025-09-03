@@ -1,10 +1,10 @@
 # backend/app/crud.py
 
 from sqlalchemy.orm import Session
-import logging
-from datetime import date
 from . import models, schemas
 from passlib.context import CryptContext
+from datetime import date
+import logging
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,15 @@ def get_chores_for_user_today(db: Session, user_id: int):
     logger.info(f"Se encontraron {len(chores)} tareas para el user_id: {user_id}")
     
     return chores
+
+def get_pending_chores_for_user(db: Session, user_id: int):
+    """
+    Obtiene todas las tareas pendientes asignadas a un usuario.
+    """
+    return db.query(models.Chore).filter(
+        models.Chore.assignee_id == user_id,
+        models.Chore.status == "pending"
+    ).all()
 
 def update_chore_status(db: Session, chore_id: int, status: str):
     """

@@ -143,3 +143,42 @@ def test_get_today_briefing():
     assert chores[0]["assignee_id"] == user.id
 
     db.close()    
+
+def test_chat_complete_chore():
+    """
+    Tests the /chat endpoint for completing a chore.
+    """
+    db = TestingSessionLocal()
+
+    # 1. Crear usuario y familia
+    user_schema = schemas.UserCreate(
+        name="Chat User",
+        email="chat@example.com",
+        password="password123"
+    )
+    user = crud.create_user(db, user_schema)
+    assert user is not None
+
+    # 2. Asignarle una tarea pendiente
+    chore_desc = "Lavar los platos"
+    chore = crud.create_chore(db, schemas.ChoreCreate(description=chore_desc, assignee_id=user.id), family_id=user.family_id)
+    assert chore.status == "pending"
+
+    # 3. Iniciar sesión para obtener cookies
+    login_data = {"username": user.email, "password": "password123"}
+    response_login = client.post("/token", data=login_data)
+    cookies = response_login.cookies
+
+    # 4. Enviar mensaje al chat para completar la tarea
+    chat_message = {"text": "Listo, ya terminé de lavar los platos"}
+    response_chat = client.post("/chat", json=chat_message, cookies=cookies)
+
+    # 5. Verificar la respuesta de la API
+    assert response_chat.status_code == 200
+    assert response_chat.json()["text"] == "¡Genial! Ya la he marcado como completada."
+
+    # 6. Verificar que la tarea fue actualizada en la BD
+    db.refresh(chore)
+    assert chore.status == "completed"
+    
+    db.close()

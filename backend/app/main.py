@@ -100,6 +100,41 @@ def get_current_user(access_token: Optional[str] = Cookie(None), db: Session = D
 def read_root():
     return {"Status": "API is running"}
 
+@app.post("/chat", response_model=schemas.ChatResponse)
+def handle_chat_message(
+    message: schemas.ChatMessage,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Procesa un mensaje del usuario y devuelve una respuesta del agente.
+    """
+    user_input = message.text.lower()
+    
+    # Palabras clave para detectar la intención de completar una tarea
+    completion_keywords = ["listo", "terminé", "ya", "hecho", "completado"]
+
+    if any(keyword in user_input for keyword in completion_keywords):
+        pending_chores = crud.get_pending_chores_for_user(db, user_id=current_user.id)
+        
+        chore_to_complete = None
+        # Lógica simple para encontrar la tarea mencionada
+        for chore in pending_chores:
+            chore_keywords = chore.description.lower().split()
+            if all(keyword in user_input for keyword in chore_keywords):
+                chore_to_complete = chore
+                break
+
+        if chore_to_complete:
+            crud.update_chore_status(db, chore_id=chore_to_complete.id, status="completed")
+            return schemas.ChatResponse(text="¡Genial! Ya la he marcado como completada.")
+        else:
+             # Si dice "listo" pero no especifica qué, podríamos preguntar, pero por ahora damos una respuesta simple
+            return schemas.ChatResponse(text="¡Fantástico! Si te referías a una tarea específica, no la encontré, pero confío en ti.")
+
+    # Respuesta por defecto si no se reconoce ninguna intención
+    return schemas.ChatResponse(text="No estoy seguro de cómo ayudarte con eso todavía.")
+
 @app.get("/families/{family_id}", response_model=schemas.Family)
 def read_family(family_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     # Security check: Ensure the user belongs to the family they are trying to access

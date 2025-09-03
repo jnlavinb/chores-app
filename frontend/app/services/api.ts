@@ -99,6 +99,18 @@ export const getChores = async (): Promise<Chore[]> => {
   return response.json();
 };
 
+export const postChatMessage = async (
+  text: string,
+): Promise<{ text: string }> => {
+  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { text }));
+
+  if (!response.ok) {
+    throw new Error('Failed to send message to chat');
+  }
+
+  return response.json();
+};
+
 export const createChore = async (
   choreData: { description: string },
 ): Promise<Chore> => {
