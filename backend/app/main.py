@@ -111,28 +111,47 @@ def handle_chat_message(
     """
     user_input = message.text.lower()
     
-    # Palabras clave para detectar la intención de completar una tarea
+    query_keywords = ["qué queda", "que queda", "qué falta", "que falta", "tareas pendientes", "que tareas"]
     completion_keywords = ["listo", "terminé", "ya", "hecho", "completado"]
 
-    if any(keyword in user_input for keyword in completion_keywords):
-        pending_chores = crud.get_pending_chores_for_user(db, user_id=current_user.id)
-        
-        chore_to_complete = None
-        # Lógica simple para encontrar la tarea mencionada
-        for chore in pending_chores:
-            chore_keywords = chore.description.lower().split()
-            if all(keyword in user_input for keyword in chore_keywords):
-                chore_to_complete = chore
-                break
+    # --- INTENCIÓN 1: CONSULTAR ESTADO ---
+    if any(keyword in user_input for keyword in query_keywords):
+        all_chores = crud.get_chores_by_family(db, family_id=current_user.family_id)
+        pending_chores = [chore for chore in all_chores if chore.status == 'pending']
 
-        if chore_to_complete:
-            crud.update_chore_status(db, chore_id=chore_to_complete.id, status="completed")
-            return schemas.ChatResponse(text="¡Genial! Ya la he marcado como completada.")
+        if not pending_chores:
+            return schemas.ChatResponse(text="¡Buenas noticias! No hay ninguna tarea pendiente en este momento.")
         else:
-             # Si dice "listo" pero no especifica qué, podríamos preguntar, pero por ahora damos una respuesta simple
+            tasks_list_str = "\n".join([f"- {chore.description}" for chore in pending_chores])
+            reply = f"Claro, estas son las tareas pendientes:\n{tasks_list_str}"
+            return schemas.ChatResponse(text=reply)
+
+    # --- INTENCIÓN 2: COMPLETAR TAREA ---
+    elif any(keyword in user_input for keyword in completion_keywords):
+        # --- LA LÍNEA CORREGIDA ESTÁ AQUÍ ---
+        # Ahora busca en todas las tareas de la familia, no solo las del usuario.
+        all_chores = crud.get_chores_by_family(db, family_id=current_user.family_id)
+        pending_chores = [chore for chore in all_chores if chore.status == 'pending']
+        
+        input_words = set(user_input.split())
+        best_match = None
+        highest_score = 0
+
+        for chore in pending_chores:
+            chore_words = set(chore.description.lower().split())
+            score = len(input_words.intersection(chore_words))
+            
+            if score > highest_score:
+                highest_score = score
+                best_match = chore
+        
+        if best_match and highest_score > 0:
+            crud.update_chore_status(db, chore_id=best_match.id, status="completed")
+            return schemas.ChatResponse(text=f"¡Genial! Ya he marcado '{best_match.description}' como completada.")
+        else:
             return schemas.ChatResponse(text="¡Fantástico! Si te referías a una tarea específica, no la encontré, pero confío en ti.")
 
-    # Respuesta por defecto si no se reconoce ninguna intención
+    # --- RESPUESTA POR DEFECTO ---
     return schemas.ChatResponse(text="No estoy seguro de cómo ayudarte con eso todavía.")
 
 @app.get("/families/{family_id}", response_model=schemas.Family)

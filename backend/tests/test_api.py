@@ -173,12 +173,87 @@ def test_chat_complete_chore():
     chat_message = {"text": "Listo, ya terminé de lavar los platos"}
     response_chat = client.post("/chat", json=chat_message, cookies=cookies)
 
-    # 5. Verificar la respuesta de la API
+    # 5. Verificar la respuesta de la API (LÍNEA CORREGIDA)
     assert response_chat.status_code == 200
-    assert response_chat.json()["text"] == "¡Genial! Ya la he marcado como completada."
+    # Usamos un f-string para que la aserción coincida con la respuesta dinámica
+    expected_reply = f"¡Genial! Ya he marcado '{chore_desc}' como completada."
+    assert response_chat.json()["text"] == expected_reply
 
     # 6. Verificar que la tarea fue actualizada en la BD
     db.refresh(chore)
     assert chore.status == "completed"
+    
+    db.close()
+
+def test_chat_query_pending_chores():
+    """
+    Tests the /chat endpoint for querying the status of pending chores.
+    """
+    db = TestingSessionLocal()
+
+    # 1. Crear usuario y familia
+    user_schema = schemas.UserCreate(
+        name="Query User",
+        email="query@example.com",
+        password="password123"
+    )
+    user = crud.create_user(db, user_schema)
+    assert user is not None
+
+    # 2. Crear varias tareas para la familia
+    # Pendientes (deben aparecer)
+    chore1 = crud.create_chore(db, schemas.ChoreCreate(description="Pasear al perro"), family_id=user.family_id)
+    chore2 = crud.create_chore(db, schemas.ChoreCreate(description="Comprar leche"), family_id=user.family_id)
+    # Completada (no debe aparecer)
+    chore3_completed = crud.create_chore(db, schemas.ChoreCreate(description="Pagar la cuenta de luz"), family_id=user.family_id)
+    crud.update_chore_status(db, chore_id=chore3_completed.id, status="completed")
+
+    # 3. Iniciar sesión para obtener cookies
+    login_data = {"username": user.email, "password": "password123"}
+    response_login = client.post("/token", data=login_data)
+    cookies = response_login.cookies
+
+    # 4. Enviar mensaje al chat para consultar tareas
+    chat_message = {"text": "¿qué falta por hacer?"}
+    response_chat = client.post("/chat", json=chat_message, cookies=cookies)
+
+    # 5. Verificar la respuesta de la API
+    assert response_chat.status_code == 200
+    reply_text = response_chat.json()["text"]
+    
+    assert "estas son las tareas pendientes" in reply_text
+    assert chore1.description in reply_text
+    assert chore2.description in reply_text
+    assert chore3_completed.description not in reply_text
+    
+    db.close()
+
+def test_chat_query_no_pending_chores():
+    """
+    Tests the /chat endpoint response when there are no pending chores.
+    """
+    db = TestingSessionLocal()
+
+    # 1. Crear usuario y familia
+    user_schema = schemas.UserCreate(
+        name="NoChore User",
+        email="nochore@example.com",
+        password="password123"
+    )
+    user = crud.create_user(db, user_schema)
+    assert user is not None
+
+    # 2. Iniciar sesión
+    login_data = {"username": user.email, "password": "password123"}
+    response_login = client.post("/token", data=login_data)
+    cookies = response_login.cookies
+
+    # 3. Enviar mensaje de consulta
+    chat_message = {"text": "¿qué tareas pendientes hay?"}
+    response_chat = client.post("/chat", json=chat_message, cookies=cookies)
+
+    # 4. Verificar la respuesta
+    assert response_chat.status_code == 200
+    assert response_chat.json()["text"] == "¡Buenas noticias! No hay ninguna tarea pendiente en este momento."
     
     db.close()
