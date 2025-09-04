@@ -20,46 +20,6 @@ const getFetchOptions = (method: string, body?: any) => {
   return options;
 };
 
-
-export const getFamily = async (familyId: number): Promise<Family> => {
-  const response = await fetch(`${API_URL}/families/${familyId}`, {
-    method: 'GET',
-    credentials: 'include',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch family data');
-  }
-
-  return response.json();
-};
-
-export const updateFamilyDescription = async (
-  familyId: number, 
-  description: string, 
-): Promise<Family> => {
-  const response = await fetch(`${API_URL}/families/${familyId}`, getFetchOptions('PUT', { description }));
-
-  if (!response.ok) {
-    throw new Error('Failed to update family description');
-  }
-
-  return response.json();
-};
-
-export const addFamilyMembers = async (
-  familyId: number,
-  members: { name: string; email?: string }[],
-): Promise<User[]> => {
-  const response = await fetch(`${API_URL}/families/${familyId}/members`, getFetchOptions('POST', members));
-
-  if (!response.ok) {
-    throw new Error('Failed to add family members');
-  }
-
-  return response.json();
-};
-
 export const getTodayBriefing = async (): Promise<Chore[]> => {
   const response = await fetch(`${API_URL}/users/me/today-briefing`, {
     method: 'GET',

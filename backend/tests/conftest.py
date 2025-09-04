@@ -1,18 +1,32 @@
 # backend/tests/conftest.py
+import sys
+import os
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app import models, crud, schemas
+from sqlalchemy.pool import StaticPool
+
+# Añadir la ruta de la app para que pytest encuentre los módulos
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from app.main import app, get_db
 from app.database import Base
+from app import models, schemas, crud
 
 # Configuración de la base de datos de prueba en memoria
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 @pytest.fixture(scope="function")
 def db_session():
-    """Crea una base de datos y una sesión limpias para cada test."""
+    """Fixture para proporcionar una sesión de base de datos de prueba limpia."""
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
     try:
@@ -22,23 +36,30 @@ def db_session():
         Base.metadata.drop_all(bind=engine)
 
 @pytest.fixture(scope="function")
-def test_user(db_session):
-    """Crea un usuario y una familia de prueba (onboarding completado) y devuelve el objeto de usuario."""
-    user_in = schemas.UserCreate(name="Test User", email="test@example.com", password="password")
-    user = crud.create_user(db=db_session, user=user_in)
-    # Simula que el onboarding ya se completó
-    family_update = schemas.FamilyUpdate(description="A test home")
-    crud.update_family(db=db_session, family_id=user.family_id, family=family_update)
-    return user
+def client(db_session):
+    """Fixture para el TestClient de FastAPI con la base de datos mockeada."""
+    def override_get_db():
+        yield db_session
+    
+    app.dependency_overrides[get_db] = override_get_db
+    yield TestClient(app)
+    del app.dependency_overrides[get_db]
 
-# --- NUEVO FIXTURE PARA PROBAR EL ONBOARDING ---
 @pytest.fixture(scope="function")
-def new_user_fixture(db_session):
-    """Crea un usuario cuya familia NO ha completado el onboarding (sin descripción)."""
-    user_in = schemas.UserCreate(name="New User", email="new@example.com", password="password")
-    user = crud.create_user(db=db_session, user=user_in)
-    # Aseguramos que la descripción de la familia sea None para activar el onboarding
-    user.family.description = None
-    db_session.commit()
-    db_session.refresh(user)
-    return user
+def authenticated_client(client, db_session):
+    """Fixture para un cliente ya autenticado con un usuario de prueba."""
+    user_schema = schemas.UserCreate(
+        name="Test User", email="test@example.com", password="password"
+    )
+    user = crud.create_user(db=db_session, user=user_schema)
+    
+    login_data = {"username": user.email, "password": "password"}
+    response = client.post("/token", data=login_data)
+    assert response.status_code == 200
+    
+    token = response.cookies.get("access_token")
+    client.cookies.set("access_token", token)
+    
+    # Añadimos el usuario al cliente para poder usarlo en los tests
+    client.user = user
+    return client
