@@ -47,7 +47,7 @@ graph TD
 ```
 ---
 
-## Getting Started (Local Development)
+## 🖥️ Getting Started (Local Development)
 
 Follow these steps to set up the complete development environment on your local machine.
 
