@@ -42,9 +42,8 @@ class Chore(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
-    is_recurrent = Column(Boolean, default=False)
-    recurrence_day_of_week = Column(Integer, nullable=True) # 0=Lunes, 6=Domingo
-
+    is_recurrent = Column(Boolean, default=False, nullable=False) # Añadimos nullable=False
+    recurrence_day_of_week = Column(Integer, nullable=True)
     # Foreign Keys para las relaciones
     family_id = Column(Integer, ForeignKey("families.id"))
     assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
