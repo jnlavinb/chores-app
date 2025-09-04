@@ -17,22 +17,24 @@ class User(BaseModel):
     name: str
     email: str
     family_id: int
-    # NEW: Add status to the response model
     status: str
     created_at: datetime.datetime
 
     model_config = ConfigDict(from_attributes=True)
 
-# Schema for creating a chore (what the API receives)
 class ChoreCreate(BaseModel):
     description: str
     due_date: Optional[datetime.date] = None
     assignee_id: Optional[int] = None
+    is_recurrent: Optional[bool] = False
+    recurrence_day_of_week: Optional[int] = None
 
-# Schema for updating a chore (what the API receives)
+# Schema for creating a chore (what the API receives)
 class ChoreUpdate(BaseModel):
     status: Optional[str] = None
     due_date: Optional[datetime.date] = None
+    is_recurrent: Optional[bool] = None
+    recurrence_day_of_week: Optional[int] = None
 
 # Schema for reading/returning a chore (what the API sends)
 class Chore(BaseModel):
@@ -44,9 +46,10 @@ class Chore(BaseModel):
     assignee_id: Optional[int] = None
     created_at: datetime.datetime
     updated_at: Optional[datetime.datetime] = None
+    is_recurrent: bool
+    recurrence_day_of_week: Optional[int] = None
 
-model_config = ConfigDict(from_attributes=True)
-
+    model_config = ConfigDict(from_attributes=True)
 
 class Token(BaseModel):
     access_token: str
@@ -68,15 +71,13 @@ class FamilyUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
 
-class Family(BaseModel):
+
+class Family(FamilyBase):
     id: int
     created_at: datetime.datetime
     users: list[User] = []
-    name: str
-    description: Optional[str] = None
-    model_config = ConfigDict(from_attributes=True)
 
-model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True)
 
 class MemberCreate(BaseModel):
     name: str
