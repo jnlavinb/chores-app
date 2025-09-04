@@ -18,7 +18,7 @@ This project is built as a **modular monolith** within a **monorepo**, clearly s
 * **Migrations**: Alembic (Python)
 * **Development Environment**: Docker & Docker Compose
 * **Reverse Proxy**: Nginx
-* **AI / Logic**: Custom layered architecture (see details below)
+* **AI / Logic**: Custom layered architecture powered by **Anthropic's Claude 3.5 Sonnet**
 
 ---
 
@@ -53,7 +53,7 @@ Follow these steps to set up the complete development environment on your local 
 
 ### Prerequisites
 
-* [Docker](https://www.docker.com/get-started/) installed and running.
+* Docker installed and running.
 * Docker Compose (usually included with Docker Desktop).
 
 ### Installation Steps
@@ -61,7 +61,7 @@ Follow these steps to set up the complete development environment on your local 
 1.  **Clone the repository:**
     ```bash
     git clone [https://github.com/naftalanga/chores-app](https://github.com/naftalanga/chores-app)
-    cd chore-app
+    cd chores-app
     ```
 
 2.  **Create the environment variables file:**
@@ -76,6 +76,8 @@ Follow these steps to set up the complete development environment on your local 
     # Backend Configuration
     DATABASE_URL=postgresql://user:password@db:5432/mydatabase
 
+    ANTHROPIC_API_KEY="TBD"
+
     # Frontend Configuration for Reverse Proxy
     NEXT_PUBLIC_API_URL=/api
     ```
@@ -87,11 +89,14 @@ Follow these steps to set up the complete development environment on your local 
     ```
     The backend service will automatically run any pending database migrations on startup.
 
-4.  **Ready!**
-    Once the services are running, you can access the entire application at a single address:
-    * 🌐 **Application URL:** `http://localhost`
+### Ready!
 
-    The Nginx reverse proxy will automatically route traffic to the appropriate frontend or backend service.
+Once the services are running, you can access the entire application at a single address:
+
+* 🌐 **Application URL:** `http://localhost`
+
+The Nginx reverse proxy will automatically route traffic to the appropriate frontend or backend service.
+
 
 
 ### Generating Database Migrations
