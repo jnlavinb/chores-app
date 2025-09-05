@@ -34,7 +34,6 @@ def create_user(db: Session, user: schemas.UserCreate):
     db.refresh(db_user)
     return db_user
 
-# --- ¡AQUÍ ESTÁ LA CORRECCIÓN! ---
 def get_family(db: Session, family_id: int):
     """
     Encuentra una familia por su ID y carga explícitamente a los usuarios relacionados.
@@ -127,7 +126,7 @@ def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
 def create_chore(db: Session, chore: schemas.ChoreCreate, family_id: int):
     
     db_chore = models.Chore(
-        **chore.dict(),
+        **chore.model_dump(),
         family_id=family_id
     )
     db.add(db_chore)

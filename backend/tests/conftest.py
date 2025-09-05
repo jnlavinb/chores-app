@@ -1,32 +1,29 @@
 # backend/tests/conftest.py
-import sys
-import os
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
-
-# Añadir la ruta de la app para que pytest encuentre los módulos
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from app.main import app, get_db
+from app.main import app, get_db, get_current_user
 from app.database import Base
 from app import models, schemas, crud
+import sys
+import os
 
-# Configuración de la base de datos de prueba en memoria
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
-
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
+    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 @pytest.fixture(scope="function")
 def db_session():
-    """Fixture para proporcionar una sesión de base de datos de prueba limpia."""
+    """
+    Provee una sesión de BBDD limpia y aislada para cada test.
+    Crea todas las tablas antes de cada test y las borra todas después.
+    """
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
     try:
@@ -36,30 +33,28 @@ def db_session():
         Base.metadata.drop_all(bind=engine)
 
 @pytest.fixture(scope="function")
-def client(db_session):
-    """Fixture para el TestClient de FastAPI con la base de datos mockeada."""
+def authenticated_client(db_session: Session):
+    """
+    Crea un cliente de API con un usuario de prueba ya autenticado.
+    Gracias a que depende de `db_session`, se ejecuta en un entorno limpio.
+    """
     def override_get_db():
-        yield db_session
-    
-    app.dependency_overrides[get_db] = override_get_db
-    yield TestClient(app)
-    del app.dependency_overrides[get_db]
+        return db_session
 
-@pytest.fixture(scope="function")
-def authenticated_client(client, db_session):
-    """Fixture para un cliente ya autenticado con un usuario de prueba."""
-    user_schema = schemas.UserCreate(
-        name="Test User", email="test@example.com", password="password"
+    test_user_create = schemas.UserCreate(
+        name="Fixture User", email="fixture-user@example.com", password="testpassword"
     )
-    user = crud.create_user(db=db_session, user=user_schema)
+    user = crud.create_user(db=db_session, user=test_user_create)
     
-    login_data = {"username": user.email, "password": "password"}
-    response = client.post("/token", data=login_data)
-    assert response.status_code == 200
+    def override_get_current_user():
+        return user
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = override_get_current_user
     
-    token = response.cookies.get("access_token")
-    client.cookies.set("access_token", token)
-    
-    # Añadimos el usuario al cliente para poder usarlo en los tests
+    client = TestClient(app)
     client.user = user
-    return client
+    
+    yield client
+    
+    app.dependency_overrides.clear()
