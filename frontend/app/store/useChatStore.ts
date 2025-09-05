@@ -75,29 +75,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   handleSendMessage: async (inputValue) => {
-    // La lógica de esta función se ha movido al backend,
-    // así que la simplificaremos para que solo envíe el mensaje y muestre la respuesta.
-    const { messages } = get();
+    const { messages, fetchAndUpdateChores } = get(); // Añadimos fetchAndUpdateChores
     if (inputValue.trim() === '') return;
 
     const userMessage: Message = { text: inputValue, sender: 'user' };
     set({ messages: [...messages, userMessage] });
 
     try {
+      // La llamada al API ahora debe incluir las credenciales (cookies)
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', // <-- AÑADIDO IMPORTANTE para la autenticación
         body: JSON.stringify({ message: inputValue }),
       });
       if (!response.ok) throw new Error('Failed to get reply from agent.');
 
       const data = await response.json();
-      const agentMessage: Message = { text: data.reply, sender: 'agent' };
+      
+      // Cambiamos data.reply por data.response para coincidir con el backend
+      const agentMessage: Message = { text: data.response, sender: 'agent' };
       set(state => ({ messages: [...state.messages, agentMessage] }));
       
-      // Si la respuesta indica un cambio en las tareas, volvemos a pedirlas
-      if (data.reply.includes("completada") || data.reply.includes("añadido")) {
-          get().fetchAndUpdateChores();
+      // Usamos la nueva clave aquí también
+      if (data.response.includes("completada") || data.response.includes("añadido")) {
+          fetchAndUpdateChores();
       }
 
     } catch (error) {

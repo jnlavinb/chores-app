@@ -18,6 +18,9 @@ python-multipart
 # Logging
 python-json-logger
 
+# LLM Provider
+anthropic>=0.25.0
+
 # Testing
 pytest
 httpx
