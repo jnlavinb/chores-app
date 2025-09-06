@@ -6,7 +6,7 @@ export interface User {
   name: string;
   email: string;
   family_id: number;
-  status: string; 
+  onboarding_step: string; // e.g., 'description_pending', 'completed'
   created_at: string; // Using string for date/time for simplicity
 }
 

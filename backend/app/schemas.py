@@ -16,7 +16,9 @@ class User(BaseModel):
     email: str
     family_id: int
     status: str
+    onboarding_step: str
     created_at: datetime.datetime
+
     model_config = ConfigDict(from_attributes=True)
 
 # --- Schemas de Tareas (Chore) ---

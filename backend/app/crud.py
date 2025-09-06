@@ -1,10 +1,12 @@
 # backend/app/crud.py
 
+import time
 from sqlalchemy.orm import Session, joinedload # <--- Importa 'joinedload'
 from . import models, schemas
 from passlib.context import CryptContext
 from datetime import date
 from typing import Optional
+from typing import List
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -27,11 +29,21 @@ def create_user(db: Session, user: schemas.UserCreate):
         email=user.email,
         hashed_password=hashed_password,
         family_id=new_family.id,
-        status="active"
+        status="active",
+        onboarding_step="description_pending"
     )
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
+    return db_user
+
+def update_user_onboarding_step(db: Session, user_id: int, step: str) -> models.User:
+    """Actualiza el paso del onboarding de un usuario."""
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    if db_user:
+        db_user.onboarding_step = step
+        db.commit()
+        db.refresh(db_user)
     return db_user
 
 def get_family(db: Session, family_id: int):
@@ -44,32 +56,24 @@ def get_families(db: Session, skip: int = 0, limit: int = 100):
     
     return db.query(models.Family).offset(skip).limit(limit).all()
 
-def create_family_member(db: Session, member: schemas.MemberCreate, family_id: int):
-    
-    if member.email:
-        existing_user = get_user_by_email(db, member.email)
-        if existing_user:
-            return None
+def create_family_member(db: Session, members: List[schemas.MemberCreate], family_id: int):
+    created_users = []
+    for member in members:
+        if member.email and get_user_by_email(db, member.email):
+            continue
+        
+        # --- START: CORRECCIÓN DE UNICIDAD ---
+        # Añadimos un timestamp para garantizar un email único siempre
+        unique_id = int(time.time() * 1000000)
+        temp_email = member.email if member.email else f"temp_{member.name.replace(' ', '_').lower()}_{unique_id}@choresapp.com"
+
         db_user = models.User(
-            name=member.name,
-            email=member.email,
-            hashed_password="",
-            family_id=family_id,
-            status="pending_invitation"
+            name=member.name, email=temp_email, hashed_password="", family_id=family_id,
+            status="pending_invitation", onboarding_step="completed"
         )
-    else:
-        temp_email = f"temp_{member.name.replace(' ', '_').lower()}_{family_id}@choresapp.com"
-        db_user = models.User(
-            name=member.name,
-            email=temp_email,
-            hashed_password="",
-            family_id=family_id,
-            status="pending_invitation"
-        )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-    return db_user
+        db.add(db_user); db.commit(); db.refresh(db_user)
+        created_users.append(db_user)
+    return created_users
     
 def create_family(db: Session, family: schemas.FamilyCreate):
     
@@ -140,3 +144,7 @@ def get_chores_by_family(db: Session, family_id: int, status: Optional[str] = No
     if status:
         query = query.filter(models.Chore.status == status)
     return query.all()
+
+def get_family_members(db: Session, family_id: int):
+    """Obtiene todos los usuarios de una familia."""
+    return db.query(models.User).filter(models.User.family_id == family_id).all()

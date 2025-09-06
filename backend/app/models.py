@@ -23,13 +23,11 @@ class User(Base):
     name = Column(String)
     email = Column(String, unique=True, index=True)
     hashed_password = Column(String)
-    # NEW: Add a status field to track user state
-    status = Column(String, default="active") # e.g., 'active', 'pending_invitation'
+    status = Column(String, default="active")
+    # Posibles valores: 'description_pending', 'chore_confirmation_pending', 'family_pending', 'completed'
+    onboarding_step = Column(String, default="description_pending")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
     family_id = Column(Integer, ForeignKey("families.id"))
-
-    # Define la relación: Un usuario pertenece a una familia
     family = relationship("Family", back_populates="users")
 
 class Chore(Base):

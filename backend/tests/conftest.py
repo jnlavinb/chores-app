@@ -46,6 +46,14 @@ def authenticated_client(db_session: Session):
     )
     user = crud.create_user(db=db_session, user=test_user_create)
     
+    # Forzamos que el usuario de prueba ya haya completado el onboarding
+    # para que los tests de chat normal no activen ese flujo.
+    user.onboarding_step = "completed"
+    db_session.commit()
+    db_session.refresh(user)
+
+
+
     def override_get_current_user():
         return user
 
