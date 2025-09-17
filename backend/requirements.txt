@@ -24,3 +24,4 @@ anthropic>=0.25.0
 # Testing
 pytest
 httpx
+pytest-mock

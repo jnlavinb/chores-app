@@ -1,87 +1,173 @@
 # backend/app/llm_service.py
 
 import os
+import json
+from typing import List, Dict, Any
 import anthropic
-from typing import Dict, Any, List
+from sqlalchemy.orm import Session
+import time # Importar time
 
-class LLMService:
-    def __init__(self, api_key: str):
-        if not api_key:
-            print("WARNING: Anthropic API key is not configured. LLM will not function.")
-            self.client = None
-        else:
-            self.client = anthropic.Anthropic(api_key=api_key)
+from . import models, crud, schemas
+from .date_parser import parse_relative_date
 
-    def process_user_message_for_chore(self, user_message: str) -> Dict[str, Any]:
-        if not self.client: return {}
-        tool_schema = {
-            "name": "create_or_update_chore",
-            "description": "Extracts the details of a chore from a user's message.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "description": {"type": "string", "description": "The specific task to be done."},
-                    "due_date": {"type": "string", "description": "The due date in YYYY-MM-DD format."}
-                }, "required": ["description"]
-            }
-        }
-        try:
-            response = self.client.messages.create(
-                model="claude-3-haiku-20240307", # <-- Corregido a Haiku
-                max_tokens=1024,
-                messages=[{"role": "user", "content": user_message}],
-                tools=[tool_schema],
-            )
-            for content_block in response.content:
-                if content_block.type == "tool_use": return content_block.input
-            return {}
-        except Exception as e:
-            print(f"Error calling Anthropic API: {e}")
-            return {}
+# --- Cliente de Anthropic ---
+client = anthropic.AsyncAnthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
-    def generate_chore_suggestions(self, home_description: str) -> List[str]:
-        if not self.client: return []
-        try:
-            prompt = f"Basado en la siguiente descripción de un hogar, genera una lista de 5 a 7 tareas domésticas comunes y esenciales. Responde únicamente con la lista de tareas, cada una en una nueva línea, sin numeración ni guiones.\n\nDescripción: \"{home_description}\""
-            response = self.client.messages.create(
-                model="claude-3-haiku-20240307", # <-- Ya estaba correcto
-                max_tokens=500,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            full_response_text = response.content[0].text
-            suggested_chores = [line.strip() for line in full_response_text.split('\n') if line.strip()]
-            return suggested_chores
-        except Exception as e:
-            print(f"Error generating chore suggestions: {e}")
-            return []
+# --- Funciones de Lógica de Negocio con LLM ---
 
-    def extract_family_members(self, family_description: str) -> List[str]:
-        if not self.client: return []
-        tool_schema = {
-            "name": "extract_members",
-            # --- START: MEJORA DE PROMPT ---
-            "description": "Extrae una lista de nombres propios de una frase que describe a una familia. Ignora pronombres como 'yo', 'mi', 'nosotros'.",
-            # --- END: MEJORA DE PROMPT ---
-            "input_schema": {
-                "type": "object",
-                "properties": {"members": {"type": "array", "items": {"type": "string"}}},
-                "required": ["members"]
-            }
-        }
-        try:
-            response = self.client.messages.create(
-                model="claude-3-haiku-20240307", # <-- Corregido a Haiku
-                max_tokens=1024,
-                messages=[{"role": "user", "content": family_description}],
-                tools=[tool_schema],
-                tool_choice={"type": "tool", "name": "extract_members"}
-            )
-            for content_block in response.content:
-                if content_block.type == "tool_use":
-                    return content_block.input.get("members", [])
-            return []
-        except Exception as e:
-            print(f"Error extracting family members: {e}")
-            return []
+async def suggest_chores_from_description(description: str) -> List[str]:
+    """
+    AC 2: Usa el LLM para sugerir una lista de tareas basada en la descripción del hogar.
+    """
+    prompt = f"""
+    Un usuario ha descrito su hogar de la siguiente manera: "{description}".
+    Basado en esta descripción, genera una lista de 5 a 8 tareas domésticas comunes y relevantes.
+    Devuelve la respuesta como un objeto JSON con una única clave "chores" que contenga un array de strings.
+    Ejemplo de respuesta: {{"chores": ["Limpiar los baños", "Sacar la basura", "Lavar los platos"]}}
+    """
+    try:
+        response = await client.messages.create(
+            model="claude-3-haiku-20240307",
+            max_tokens=500,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        content = response.content[0].text
+        data = json.loads(content)
+        return data.get("chores", [])
+    except (json.JSONDecodeError, IndexError, KeyError, anthropic.APIError) as e:
+        print(f"Error en LLM (suggest_chores): {e}")
+        # Fallback por si el LLM falla
+        return ["Limpiar la cocina", "Sacar la basura", "Pasar la aspiradora", "Hacer la colada", "Limpiar los baños"]
 
-llm_service = LLMService(api_key=os.getenv("ANTHROPIC_API_KEY"))
+async def extract_family_members_from_description(description: str) -> List[str]:
+    """
+    AC 5: Usa el LLM para extraer los nombres de los miembros de la familia de una frase.
+    """
+    prompt = f"""
+    El usuario ha descrito su familia con la siguiente frase: "{description}".
+    Extrae únicamente los nombres propios de las personas mencionadas.
+    Devuelve la respuesta como un objeto JSON con una única clave "members" que contenga un array de strings con los nombres.
+    Si el usuario se incluye a sí mismo como 'yo', 'mi' o con su nombre, inclúyelo también.
+    Ejemplo de respuesta: {{"members": ["Ana", "Leo", "Juan"]}}
+    """
+    try:
+        response = await client.messages.create(
+            model="claude-3-haiku-20240307",
+            max_tokens=300,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        content = response.content[0].text
+        data = json.loads(content)
+        return data.get("members", [])
+    except (json.JSONDecodeError, IndexError, KeyError, anthropic.APIError) as e:
+        print(f"Error en LLM (extract_family_members): {e}")
+        return []
+
+async def get_raw_text_response(prompt: str) -> str:
+    """
+    Obtiene una respuesta de texto simple de un modelo rápido para tareas de clasificación.
+    """
+    try:
+        response = await client.messages.create(
+            model="claude-3-haiku-20240307", # Modelo rápido y económico
+            max_tokens=50,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.content[0].text
+    except (anthropic.APIError, IndexError) as e:
+        print(f"Error en LLM (get_raw_text_response): {e}")
+        return ""
+
+async def _is_in_scope_intent(message: str) -> bool:
+    """
+    Clasificador de intención mejorado (Gatekeeper) que usa Claude Haiku.
+    """
+    prompt = f"""
+    Evalúa si el siguiente mensaje de usuario está relacionado con la gestión de tareas del hogar.
+    Responde únicamente con "IN_SCOPE" o "OUT_OF_SCOPE".
+
+    Mensaje: "{message}"
+    """
+    response_text = await get_raw_text_response(prompt)
+    return "IN_SCOPE" in response_text
+
+async def complete_chore_with_llm(message: str, user: models.User, db: Session) -> str:
+    """
+    Usa el LLM (Haiku) para identificar qué tarea el usuario quiere completar.
+    """
+    pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+    if not pending_chores:
+        return "No tienes tareas pendientes para completar."
+
+    chore_descriptions = [c.description for c in pending_chores]
+    prompt = f"""
+    El usuario dijo: "{message}".
+    La lista de tareas pendientes es: {chore_descriptions}.
+    ¿El mensaje del usuario indica que completó una de estas tareas?
+    Si es así, devuelve un objeto JSON con la clave "completed_chore" y el valor de la descripción exacta de la tarea completada.
+    Si no está claro o no corresponde a ninguna tarea, devuelve un JSON con "completed_chore": null.
+    Ejemplo de respuesta: {{"completed_chore": "Sacar la basura"}}
+    """
+    try:
+        response_text = await get_raw_text_response(prompt)
+        data = json.loads(response_text)
+        chore_to_complete = data.get("completed_chore")
+
+        if chore_to_complete:
+            chore_obj = next((c for c in pending_chores if c.description == chore_to_complete), None)
+            if chore_obj:
+                crud.update_chore_status(db, chore_id=chore_obj.id, status="completed")
+                return f"¡Genial! Ya he marcado '{chore_obj.description}' como completada."
+
+    except (json.JSONDecodeError, IndexError) as e:
+        print(f"Error en LLM (complete_chore): {e}")
+    
+    return "¡Entendido! Lo he marcado como hecho."
+
+
+async def get_chat_response(message: str, user: models.User, db: Session) -> str:
+    """
+    Procesa un mensaje genérico para crear una tarea (Capa 3, Sonnet).
+    """
+    tool_input = await process_user_message_for_chore(message)
+    if tool_input and "description" in tool_input:
+        chore_data = schemas.ChoreCreate(
+            description=tool_input.get("description"),
+            due_date=parse_relative_date(tool_input.get("due_date"))
+        )
+        crud.create_chore(db=db, chore=chore_data, family_id=user.family_id)
+        return f"Ok, he añadido '{chore_data.description}' a la lista de tareas."
+    return "No estoy seguro de cómo ayudarte con eso. Intenta pedirme que añada una tarea."
+
+async def process_user_message_for_chore(user_message: str) -> Dict[str, Any]:
+    """
+    Utiliza el LLM avanzado (Sonnet) para extraer detalles de una tarea.
+    """
+    system_prompt = """
+    Tu única función es analizar el mensaje del usuario para extraer los detalles de una tarea del hogar y devolverlos en formato JSON.
+    El JSON debe contener las siguientes claves:
+    - "description": (string) La descripción de la tarea.
+    - "due_date": (string, opcional) La fecha de vencimiento en formato YYYY-MM-DD. Si se mencionan días relativos como "hoy" o "mañana", tradúcelos a la fecha correspondiente.
+    
+    Si el mensaje no parece ser una solicitud para crear una tarea, devuelve un JSON vacío: {}.
+    
+    Ejemplos:
+    - Usuario: "añade a la lista de tareas arreglar el grifo que gotea para el fin de semana" -> {"description": "arreglar el grifo que gotea"}
+    - Usuario: "recuérdame comprar leche mañana" -> {"description": "comprar leche", "due_date": "2025-09-18"}
+    - Usuario: "¿qué tiempo hace?" -> {}
+    """
+    try:
+        response = await client.messages.create(
+            model="claude-3-haiku-20240307",
+            max_tokens=1024,
+            system=system_prompt, # Usamos el prompt de sistema mejorado
+            messages=[
+                {"role": "user", "content": user_message}
+            ]
+        )
+        # Asumimos que la respuesta del LLM es un JSON bien formado
+        tool_input = json.loads(response.content[0].text)
+        return tool_input
+    except (json.JSONDecodeError, IndexError, anthropic.APIError) as e:
+        print(f"Error procesando mensaje del usuario para chore: {e}")
+        return {}

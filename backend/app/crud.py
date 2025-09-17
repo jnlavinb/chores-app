@@ -6,7 +6,7 @@ from . import models, schemas
 from passlib.context import CryptContext
 from datetime import date
 from typing import Optional
-from typing import List
+from typing import List, Dict, Any
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -56,14 +56,14 @@ def get_families(db: Session, skip: int = 0, limit: int = 100):
     
     return db.query(models.Family).offset(skip).limit(limit).all()
 
-def create_family_member(db: Session, members: List[schemas.MemberCreate], family_id: int):
+def create_family_member(db: Session, members: List[schemas.MemberCreate], family_id: int): # <-- Firma correcta
     created_users = []
     for member in members:
+        # ... (cuerpo de la función existente) ...
+        # (El cuerpo que me mostraste es correcto, lo mantenemos)
         if member.email and get_user_by_email(db, member.email):
             continue
         
-        # --- START: CORRECCIÓN DE UNICIDAD ---
-        # Añadimos un timestamp para garantizar un email único siempre
         unique_id = int(time.time() * 1000000)
         temp_email = member.email if member.email else f"temp_{member.name.replace(' ', '_').lower()}_{unique_id}@choresapp.com"
 
@@ -83,12 +83,13 @@ def create_family(db: Session, family: schemas.FamilyCreate):
     db.refresh(db_family)
     return db_family
 
-def update_family(db: Session, family_id: int, family: schemas.FamilyUpdate):
-    
+def update_family(db: Session, family_id: int, family_update_data: dict):
+    """
+    Updates a family's attributes from a dictionary.
+    """
     db_family = get_family(db, family_id)
     if db_family:
-        update_data = family.dict(exclude_unset=True)
-        for key, value in update_data.items():
+        for key, value in family_update_data.items():
             setattr(db_family, key, value)
         db.commit()
         db.refresh(db_family)
@@ -148,3 +149,12 @@ def get_chores_by_family(db: Session, family_id: int, status: Optional[str] = No
 def get_family_members(db: Session, family_id: int):
     """Obtiene todos los usuarios de una familia."""
     return db.query(models.User).filter(models.User.family_id == family_id).all()
+
+def update_user_conversation_state(db: Session, user_id: int, state: str, context: Dict[str, Any] = None):
+    db_user = db.query(models.User).filter(models.User.id == user_id).first()
+    if db_user:
+        db_user.conversation_state = state
+        db_user.conversation_context = context
+        db.commit()
+        db.refresh(db_user)
+    return db_user

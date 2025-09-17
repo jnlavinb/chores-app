@@ -1,16 +1,11 @@
 // frontend/app/store/useChatStore.ts
+
 import { create } from 'zustand';
 import { User } from '../models/family';
-// import { Chore } from '@/app/models/chore'; // Ya no se necesita aquí
 import {
-  // --- START: CORRECCIÓN ---
-  // Eliminamos las importaciones que ya no se usan en la inicialización
-  // getFamily, 
-  // getTodayBriefing,
-  // getChores,
-  // --- END: CORRECCIÓN ---
   logout,
-  getCurrentUser
+  getCurrentUser,
+  sendMessage
 } from '../services/api';
 
 interface Message {
@@ -34,24 +29,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   initialize: async (router) => {
     try {
-      set({ isLoading: true });
+      set({ isLoading: true, messages: [] });
       const user = await getCurrentUser();
       set({ currentUser: user });
+      
+      const initialResponse = await sendMessage(""); 
+      const initialMessage: Message = { text: initialResponse.response, sender: 'agent' };
+      set({ messages: [initialMessage] });
 
-      // La lógica de Onboarding ahora controla el primer mensaje.
-      // Ya no necesitamos getFamily o getTodayBriefing aquí.
-      if (user.onboarding_step === 'description_pending') {
-        set({
-          messages: [{ 
-            text: `¡Bienvenido, ${user.name}! Soy tu asistente personal para el hogar. Para empezar, ¿podrías describirme brevemente tu casa? (ej. "Es un apartamento de 2 habitaciones y tenemos un perro")`, 
-            sender: 'agent' 
-          }],
-        });
-      } else {
-        // Si el onboarding está completo, muestra un saludo genérico.
-        // La lógica del "briefing diario" se puede mover a otro lugar si es necesario.
-        set({ messages: [{ text: `¡Hola de nuevo, ${user.name}! ¿Cómo podemos organizar tu hogar hoy?`, sender: 'agent' }] });
-      }
     } catch (error) {
       console.error(error);
       router.push('/login');
@@ -61,32 +46,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   handleSendMessage: async (inputValue) => {
-    const { messages } = get();
     if (inputValue.trim() === '') return;
 
     const userMessage: Message = { text: inputValue, sender: 'user' };
-    set({ messages: [...messages, userMessage] });
-
+    set(state => ({ messages: [...state.messages, userMessage] }));
+    
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ message: inputValue }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to get reply from agent.');
-      }
-
-      const data = await response.json();
-      const agentMessage: Message = { text: data.response, sender: 'agent' };
-      set(state => ({ messages: [...state.messages, agentMessage] }));
-      
-    } catch (error) {
-      console.error(error);
-      const errorMessage: Message = { text: "Lo siento, estoy teniendo problemas para conectarme. Por favor, inténtalo de nuevo.", sender: 'agent' };
-      set(state => ({ messages: [...state.messages, errorMessage] }));
+        const data = await sendMessage(inputValue);
+        const agentMessage: Message = { text: data.response, sender: 'agent' };
+        set(state => ({ messages: [...state.messages, agentMessage] }));
+    } catch (error: any) {
+        const errorMessage: Message = { text: `Error: ${error.message || "Could not connect to the assistant."}`, sender: 'agent' };
+        set(state => ({ messages: [...state.messages, errorMessage] }));
     }
   },
   
@@ -96,7 +67,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       router.push('/');
     } catch (error) {
       console.error("Logout failed", error);
-      router.push('/');
     }
   },
 }));

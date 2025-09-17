@@ -138,3 +138,15 @@ export const sendMessageToChat = async (message: string): Promise<string> => {
   const data = await response.json();
   return data.reply;
 };
+
+// Función genérica para chatear
+export const sendMessage = async (message: string): Promise<{ response: string }> => {
+  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ detail: 'Failed to send message' }));
+    throw new Error(errorData.detail || 'Failed to send message');
+  }
+
+  return response.json();
+};
