@@ -18,7 +18,7 @@ This project is built as a **modular monolith** within a **monorepo**, clearly s
 * **Migrations**: Alembic (Python)
 * **Development Environment**: Docker & Docker Compose
 * **Reverse Proxy**: Nginx
-* **AI / Logic**: Custom layered architecture powered by **Anthropic's Claude 3.5 Sonnet**
+* **AI / Logic**: Custom layered architecture powered by **Anthropic's Claude 3 Haiku**
 
 ---
 

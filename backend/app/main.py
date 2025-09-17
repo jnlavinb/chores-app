@@ -9,10 +9,14 @@ from sqlalchemy.orm import Session
 from datetime import timedelta
 from jose import jwt, JWTError
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from . import models, schemas, auth, crud, agent_logic
 from .database import SessionLocal
 from .logging_config import setup_logging
+from . import agent_logic
+from .conversation_states import ConversationState
+
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -96,7 +100,35 @@ def update_chore_endpoint(chore_id: int, chore_update: schemas.ChoreUpdate, db: 
     if db_chore.family_id != current_user.family_id: raise HTTPException(status_code=403, detail="Not authorized to update this chore")
     return crud.update_chore(db=db, chore_id=chore_id, chore_update=chore_update)
 
+
+class ChatMessage(BaseModel):
+    message: str
+
 @app.post("/chat", response_model=schemas.ChatResponse)
+async def chat_with_agent(
+    chat_message: ChatMessage,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    message = chat_message.message
+
+    # --- Lógica de Onboarding ---
+    # Si la familia no tiene descripción y es el primer mensaje, iniciar onboarding.
+    family = crud.get_family(db, family_id=current_user.family_id)
+    if not family.description and not message:
+        crud.update_user_conversation_state(
+            db, 
+            current_user.id, 
+            state=ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION
+        )
+        return {"response": f"¡Bienvenido, {current_user.name}! Soy tu asistente personal para el hogar. Para empezar, ¿podrías describirme brevemente tu casa? Por ejemplo: 'Es un departamento de 2 habitaciones y 2 baños con balcón'."}
+
+    # Procesar el mensaje a través del agente lógico
+    response_message = await agent_logic.handle_chat_message(
+        db=db, user=current_user, message=message
+    )
+    return {"response": response_message}
+
 async def handle_chat(
     request: Request, 
     db: Session = Depends(get_db), 
@@ -117,3 +149,4 @@ async def handle_chat(
 def logout(response: Response):
     response.delete_cookie(key="access_token", samesite='lax', secure=False, path='/')
     return {"message": "Logout successful"}
+
