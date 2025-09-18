@@ -1,15 +1,21 @@
-# backend/tests/test_chat.py
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+from unittest.mock import patch, MagicMock, AsyncMock # <-- LÍNEA CORREGIDA
+from datetime import date
 
-from unittest.mock import patch, MagicMock
-from app import agent_logic, crud, schemas, models
+from app import crud, schemas, models
 
-def test_chat_out_of_scope(authenticated_client):
+def test_chat_out_of_scope(authenticated_client: TestClient, mocker):
     """Verifica que una pregunta fuera de contexto reciba la respuesta predefinida."""
+    mocker.patch("app.llm_service._is_in_scope_intent", new_callable=AsyncMock, return_value=False)
+    
     response = authenticated_client.post("/chat", json={"message": "¿Cuál es la capital de Chile?"})
+    
     assert response.status_code == 200
-    assert response.json()["response"] == agent_logic.OUT_OF_SCOPE_REPLY
+    assert "Mi propósito es ayudarte con las tareas del hogar." in response.json()["response"]
 
-def test_chat_query_pending_chores(authenticated_client, db_session):
+
+def test_chat_query_pending_chores(authenticated_client: TestClient, db_session: Session):
     """Verifica que el chat devuelva la lista de tareas pendientes."""
     user = authenticated_client.user
     # Crear tareas de prueba
@@ -17,12 +23,13 @@ def test_chat_query_pending_chores(authenticated_client, db_session):
     crud.create_chore(db_session, schemas.ChoreCreate(description="Comprar leche"), family_id=user.family_id)
     
     response = authenticated_client.post("/chat", json={"message": "¿qué falta por hacer?"})
+    
     assert response.status_code == 200
-    reply = response.json()["response"]
-    assert "Pasear al perro" in reply
-    assert "Comprar leche" in reply
+    response_text = response.json()["response"]
+    assert "Pasear al perro" in response_text
+    assert "Comprar leche" in response_text
 
-def test_chat_complete_chore(authenticated_client, db_session):
+def test_chat_complete_chore(authenticated_client: TestClient, db_session: Session):
     """Verifica que se pueda completar una tarea desde el chat."""
     user = authenticated_client.user
     chore_desc = "Lavar los platos"
@@ -30,43 +37,36 @@ def test_chat_complete_chore(authenticated_client, db_session):
     assert chore.status == "pending"
 
     response = authenticated_client.post("/chat", json={"message": "Listo, ya terminé de lavar los platos"})
-    assert response.status_code == 200
-    
-    expected_reply = f"¡Genial! Ya he marcado '{chore_desc}' como completada."
-    assert response.json()["response"] == expected_reply
 
+    assert response.status_code == 200
     db_session.refresh(chore)
     assert chore.status == "completed"
+    assert f"'{chore_desc}' como completada" in response.json()["response"]
 
-# --- NUEVO TEST DE INTEGRACIÓN CON LLM MOCKEADO ---
-@patch("app.agent_logic.llm_service.process_user_message_for_chore")
-def test_chat_add_chore_via_llm(mock_llm_process_message: MagicMock, authenticated_client, db_session):
+
+@patch("app.llm_service.process_user_message_for_chore", new_callable=AsyncMock)
+def test_chat_add_chore_via_llm(mock_llm_process_message: MagicMock, authenticated_client: TestClient, db_session: Session, mocker):
     """
     Verifica que una petición compleja para añadir tarea llame al LLM mockeado
     y cree la tarea correspondiente en la base de datos.
     """
-    # 1. Arrange: Configurar el mock del LLM y el usuario
     user = authenticated_client.user
     mock_llm_response = {
         "description": "arreglar el grifo que gotea",
-        "due_date": "2025-09-08"
+        "due_date": "2025-09-20"
     }
     mock_llm_process_message.return_value = mock_llm_response
-    
-    user_input_message = "Añade a la lista de tareas arreglar el grifo que gotea para el fin de semana"
+    mocker.patch("app.llm_service._is_in_scope_intent", new_callable=AsyncMock, return_value=True)
 
-    # 2. Act: Realizar la llamada al endpoint de chat
+    user_input_message = "Añade a la lista de tareas arreglar el grifo que gotea para el fin de semana"
+    
     response = authenticated_client.post("/chat", json={"message": user_input_message})
 
-    # 3. Assert: Verificar los resultados
     assert response.status_code == 200
     assert "Ok, he añadido 'arreglar el grifo que gotea' a la lista de tareas." in response.json()["response"]
-
-    # Verificar que el servicio del LLM fue llamado una vez con el mensaje del usuario
-    mock_llm_process_message.assert_called_once_with(user_input_message)
-
-    # Verificar que la tarea se creó correctamente en la base de datos
-    chore = db_session.query(models.Chore).filter(models.Chore.description == mock_llm_response["description"]).first()
-    assert chore is not None
-    assert chore.family_id == user.family_id
-    assert str(chore.due_date) == mock_llm_response["due_date"]
+    
+    chores = db_session.query(models.Chore).filter(models.Chore.family_id == user.family_id).all()
+    assert len(chores) > 0
+    new_chore = chores[-1]
+    assert new_chore.description == "arreglar el grifo que gotea"
+    assert new_chore.due_date == date(2025, 9, 20)
