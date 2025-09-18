@@ -48,6 +48,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   handleSendMessage: async (inputValue) => {
     if (inputValue.trim() === '') return;
 
+    if (!get().currentUser) {
+      const errorMessage: Message = { text: "Error: No se ha podido autenticar. Por favor, refresca la página.", sender: 'agent' };
+      set(state => ({ messages: [...state.messages, errorMessage] }));
+      return;
+    }
+
     const userMessage: Message = { text: inputValue, sender: 'user' };
     set(state => ({ messages: [...state.messages, userMessage] }));
     

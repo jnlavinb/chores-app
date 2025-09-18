@@ -1,9 +1,10 @@
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from unittest.mock import patch, MagicMock, AsyncMock # <-- LÍNEA CORREGIDA
-from datetime import date
+from datetime import date, timedelta
 
 from app import crud, schemas, models
+from app.conversation_states import ConversationState
 
 def test_chat_out_of_scope(authenticated_client: TestClient, mocker):
     """Verifica que una pregunta fuera de contexto reciba la respuesta predefinida."""
@@ -70,3 +71,45 @@ def test_chat_add_chore_via_llm(mock_llm_process_message: MagicMock, authenticat
     new_chore = chores[-1]
     assert new_chore.description == "arreglar el grifo que gotea"
     assert new_chore.due_date == date(2025, 9, 20)
+
+def test_postpone_chore_conversation_flow(authenticated_client: TestClient, db_session: Session, mocker):
+    """
+    Verifica (HU-8) el flujo de conversación de dos pasos para posponer una tarea.
+    """
+    # 1. Setup
+    user = authenticated_client.user
+    chore = crud.create_chore(db_session, schemas.ChoreCreate(description="Limpiar la cocina"), user.family_id)
+    assert chore.due_date is None
+
+    # Mockear el LLM
+    mocker.patch(
+        "app.agent_logic.llm_service.identify_chore_for_postponing",
+        new_callable=AsyncMock,
+        return_value=chore.id
+    )
+
+    # 2. Act - Paso 1
+    response1 = authenticated_client.post("/chat", json={"message": "Hoy no puedo limpiar la cocina"})
+    
+    # 3. Assert - Paso 1
+    assert response1.status_code == 200
+    assert "No hay problema. La muevo para mañana?" in response1.json()["response"]
+    
+    db_session.refresh(user)
+    assert user.conversation_state == ConversationState.AWAITING_POSTPONE_CONFIRMATION
+    assert user.conversation_context['chore_to_postpone_id'] == chore.id
+
+    # 4. Act - Paso 2
+    response2 = authenticated_client.post("/chat", json={"message": "sí, por favor"})
+
+    # 5. Assert - Paso 2
+    assert response2.status_code == 200
+    assert "¡Hecho! La he movido para mañana." in response2.json()["response"]
+    
+    db_session.refresh(user)
+    assert user.conversation_state == ConversationState.IDLE
+    assert user.conversation_context == {}
+
+    db_session.refresh(chore)
+    tomorrow = date.today() + timedelta(days=1)
+    assert chore.due_date == tomorrow

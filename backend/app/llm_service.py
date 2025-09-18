@@ -171,3 +171,44 @@ async def process_user_message_for_chore(user_message: str) -> Dict[str, Any]:
     except (json.JSONDecodeError, IndexError, anthropic.APIError) as e:
         print(f"Error procesando mensaje del usuario para chore: {e}")
         return {}
+    
+
+async def identify_chore_for_postponing(message: str, pending_chores: List[models.Chore]) -> int | None:
+    """
+    Identifica la intención de posponer y la tarea específica usando un prompt robusto.
+    """
+    if not pending_chores:
+        return None
+
+    chore_list_for_prompt = "\n".join([f'- "{c.description}" (id: {c.id})' for c in pending_chores])
+    
+    # --- PROMPT REFORZADO ---
+    prompt = f"""
+Tu única tarea es analizar si un mensaje de usuario contiene una intención de APLAZAMIENTO sobre una tarea existente.
+Debes ser extremadamente estricto. La intención debe ser explícitamente sobre no poder, no querer, o querer mover para más tarde una tarea.
+IGNORA categóricamente cualquier intención de CREAR o AÑADIR tareas, incluso si mencionan una tarea.
+
+Tareas Pendientes Existentes:
+{chore_list_for_prompt}
+
+Analiza el siguiente mensaje del usuario:
+"{message}"
+
+Si el mensaje contiene palabras como "no puedo", "no haré", "dejaré para después", "posponer", "retrasar" Y se refiere a una de las tareas existentes, responde únicamente con un objeto JSON que contenga el ID de esa tarea. Ejemplo: {{"chore_id": 123}}.
+Si el mensaje contiene palabras como "añade", "crea", "agrega", "recuérdame", o si no se refiere a ninguna tarea existente, o si la intención no es claramente de aplazamiento, RESPONDE OBLIGATORIAMENTE con un JSON vacío: {{}}.
+"""
+    # --- FIN DEL PROMPT REFORZADO ---
+
+    try:
+        response_text = await get_raw_text_response(prompt)
+        # A veces el LLM puede devolver texto antes o después del JSON. Lo extraemos.
+        json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
+        if json_match:
+            data = json.loads(json_match.group(0))
+            return data.get("chore_id")
+        return None
+    except (json.JSONDecodeError, IndexError):
+        return None
+
+# Y asegúrate de tener 'import re' al principio de llm_service.py
+import re
