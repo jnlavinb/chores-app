@@ -89,6 +89,7 @@ def update_family(db: Session, family_id: int, family_update_data: dict):
     """
     db_family = get_family(db, family_id)
     if db_family:
+        # Iteramos sobre el diccionario de datos para actualizar el objeto
         for key, value in family_update_data.items():
             setattr(db_family, key, value)
         db.commit()
@@ -118,8 +119,10 @@ def get_chore(db: Session, chore_id: int):
     return db.query(models.Chore).filter(models.Chore.id == chore_id).first()
 
 def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
-    
-    db_chore = get_chore(db, chore_id)
+    """
+    Updates a chore's attributes from a ChoreUpdate schema.
+    """
+    db_chore = db.query(models.Chore).filter(models.Chore.id == chore_id).first()
     if db_chore:
         update_data = chore_update.dict(exclude_unset=True)
         for key, value in update_data.items():
