@@ -1,6 +1,7 @@
 import json
+import re
 from sqlalchemy.orm import Session
-from datetime import date, timedelta # <-- IMPORTACIÓN CORREGIDA Y AÑADIDA
+from datetime import date, timedelta
 
 from . import crud, models, schemas, llm_service
 from .conversation_states import ConversationState
@@ -13,10 +14,6 @@ NO_PENDING_CHORES_REPLY = "¡Buenas noticias! No hay ninguna tarea pendiente en 
 
 # --- Funciones de Ayuda (Heurísticas - Capa 2) ---
 def handle_complete_chore_heuristic(message: str, db: Session, user: models.User) -> str | None:
-    """
-    Intenta completar una tarea usando una heurística simple de coincidencia de palabras.
-    Devuelve None si no encuentra una coincidencia clara, para escalar al LLM.
-    """
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if not pending_chores:
         return NO_PENDING_CHORES_REPLY
@@ -44,7 +41,6 @@ def handle_complete_chore_heuristic(message: str, db: Session, user: models.User
 # --- Manejadores de Estado de Conversación ---
 
 async def _handle_postpone_confirmation(db: Session, user: models.User, message: str) -> str:
-    """Maneja la confirmación del usuario para posponer una tarea."""
     context = user.conversation_context or {}
     chore_id = context.get("chore_to_postpone_id")
 
@@ -62,7 +58,6 @@ async def _handle_postpone_confirmation(db: Session, user: models.User, message:
         return "Entendido. Dejaré la tarea como estaba."
 
 async def _handle_onboarding_home_description(db: Session, user: models.User, message: str) -> str:
-    """Maneja el primer paso del onboarding: descripción del hogar."""
     crud.update_family(db, user.family_id, {"description": message})
     suggested_chores = await llm_service.suggest_chores_from_description(message)
     
@@ -85,19 +80,17 @@ async def _handle_onboarding_home_description(db: Session, user: models.User, me
     )
 
 async def _handle_onboarding_chore_confirmation(db: Session, user: models.User, message: str) -> str:
-    """Maneja la confirmación de tareas durante el onboarding."""
     crud.update_user_conversation_state(
         db, user.id,
         state=ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION,
         context={}
     )
-    return "¡Perfecto! Ahora, para poder asignar tareas, por favor, dime quiénes viven en casa. Por ejemplo: 'Vivimos mi esposa Ana, mi hijo Leo y yo, Juan.'"
+    return "¡Perfecto! Ahora, para poder asignar tareas, por favor, dime quiénes viven en casa."
 
 async def _handle_onboarding_members_description(db: Session, user: models.User, message: str) -> str:
-    """Maneja la descripción de miembros de la familia durante el onboarding."""
     extracted_names = await llm_service.extract_family_members_from_description(message)
     if not extracted_names:
-        return "No pude identificar los nombres. ¿Podrías intentarlo de nuevo, por favor? Por ejemplo: 'Somos Ana, Leo y Juan'."
+        return "No pude identificar los nombres. ¿Podrías intentarlo de nuevo?"
 
     context = {"extracted_names": extracted_names}
     crud.update_user_conversation_state(
@@ -109,7 +102,6 @@ async def _handle_onboarding_members_description(db: Session, user: models.User,
     return f"Ok, he entendido que los miembros de la familia son: {names_list_str}. ¿Es correcto?"
 
 async def _handle_onboarding_members_confirmation(db: Session, user: models.User, message: str) -> str:
-    """Maneja la confirmación de miembros y finaliza el onboarding."""
     if "no" in message.lower():
         crud.update_user_conversation_state(
             db, user.id,
@@ -126,15 +118,25 @@ async def _handle_onboarding_members_confirmation(db: Session, user: models.User
         crud.create_family_member(db, members=members_to_create, family_id=user.family_id)
 
     crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
-    return "¡Genial! He añadido a todos a la familia. A partir de ahora, estoy listo para ayudarte a organizar tu hogar. ¿Qué te gustaría hacer primero?"
+    return "¡Genial! He añadido a todos a la familia. ¿Qué te gustaría hacer primero?"
 
 async def handle_idle_state(db: Session, user: models.User, message: str) -> str:
-    """
-    Maneja la conversación normal siguiendo una arquitectura en capas.
-    """
-    msg_lower = message.lower()
+    """Maneja la conversación normal siguiendo la arquitectura en capas."""
+    msg_lower = message.lower().strip()
     
-    # --- Capa 2: Comandos directos y heurísticas ---
+    # --- Capa 1: Reglas Simples y Comandos ---
+    if msg_lower in ["hola", "buenos días", "buenas tardes"]:
+        return f"¡Hola, {user.name}! ¿En qué puedo ayudarte hoy?"
+    if msg_lower in ["ayuda", "/ayuda", "help", "comandos"]:
+        return (
+            "Puedo ayudarte a gestionar las tareas de tu hogar. Intenta decirme cosas como:\n"
+            "- 'Añade comprar pan para mañana'\n"
+            "- '¿Qué tareas quedan pendientes?'\n"
+            "- 'Hoy no puedo limpiar la cocina'\n"
+            "- 'Ya terminé de sacar la basura'"
+        )
+
+    # --- Capa 2: Consultas a BD y Heurísticas ---
     if any(k in msg_lower for k in ["qué tareas hay", "que queda", "qué falta", "pendientes"]):
         pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
         if not pending_chores: return NO_PENDING_CHORES_REPLY
@@ -154,7 +156,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             response = await llm_service.complete_chore_with_llm(message, user, db)
         return response
 
-    # --- Capa 2.5: Detección de intenciones más complejas ---
+    # --- Capa 2.5: Detección de intenciones complejas (LLM barato) ---
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if pending_chores:
         chore_to_postpone_id = await llm_service.identify_chore_for_postponing(message, pending_chores)
@@ -167,7 +169,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             )
             return "¿No hay problema. La muevo para mañana?"
 
-    # --- Capa 3: Creación de Tareas y Fallback ---
+    # --- Capa 3: Creación de Tareas (LLM principal) y Fallback ---
     if not await llm_service._is_in_scope_intent(message):
         return OUT_OF_SCOPE_REPLY
 
@@ -175,9 +177,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
 
 # --- Función Principal (Enrutador) ---
 async def handle_chat_message(db: Session, user: models.User, message: str) -> str:
-    """Enruta el mensaje del usuario basado en el estado de la conversación."""
     state = ConversationState(user.conversation_state)
-
     state_handlers = {
         ConversationState.IDLE: handle_idle_state,
         ConversationState.AWAITING_POSTPONE_CONFIRMATION: _handle_postpone_confirmation,
@@ -186,10 +186,8 @@ async def handle_chat_message(db: Session, user: models.User, message: str) -> s
         ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION: _handle_onboarding_members_description,
         ConversationState.ONBOARDING_AWAITING_MEMBERS_CONFIRMATION: _handle_onboarding_members_confirmation,
     }
-
     handler = state_handlers.get(state)
     if handler:
         return await handler(db, user, message)
-
     crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
     return "Parece que hubo un problema, pero ya lo solucioné. ¿En qué te puedo ayudar?"

@@ -113,3 +113,18 @@ def test_postpone_chore_conversation_flow(authenticated_client: TestClient, db_s
     db_session.refresh(chore)
     tomorrow = date.today() + timedelta(days=1)
     assert chore.due_date == tomorrow
+
+def test_chat_layer_1_simple_commands(authenticated_client: TestClient):
+    """
+    Verifica (HT-12, AC 1) que la Capa 1 responde a comandos simples sin
+    llamar a la BD o a la IA.
+    """
+    # Probar un saludo
+    response_hola = authenticated_client.post("/chat", json={"message": "hola"})
+    assert response_hola.status_code == 200
+    assert "¡Hola," in response_hola.json()["response"]
+
+    # Probar el comando de ayuda
+    response_ayuda = authenticated_client.post("/chat", json={"message": "/ayuda"})
+    assert response_ayuda.status_code == 200
+    assert "Puedo ayudarte a gestionar las tareas" in response_ayuda.json()["response"]
