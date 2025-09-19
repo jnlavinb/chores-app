@@ -1,30 +1,35 @@
-// frontend/app/chat/page.tsx
-"use client";
+'use client';
 
-import { useRef, useEffect, FormEvent, useState } from 'react';
+import { useEffect, useState, useRef, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useChatStore } from '../store/useChatStore';
+import { useAuthStore } from '../store/useAuthStore';
+import { useMessageStore } from '../store/useMessageStore';
+import { sendMessage } from '../services/api';
 
 export default function ChatPage() {
   const router = useRouter();
   const [inputValue, setInputValue] = useState('');
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  
+  // Lógica de los nuevos stores (Correcta)
+  const { currentUser, isLoading, initializeSession, handleLogout } = useAuthStore();
+  const { messages, handleSendMessage, initializeMessages } = useMessageStore();
 
-  // Get state and actions from the Zustand store
-  const {
-    isLoading,
-    currentUser,
-    messages,
-    initialize,
-    handleSendMessage,
-    handleLogout
-  } = useChatStore();
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Efectos para inicializar y gestionar el chat (Correctos)
+  useEffect(() => {
+    initializeSession(router);
+  }, [initializeSession, router]);
 
   useEffect(() => {
-    initialize(router);
-  }, [initialize, router]);
-
+    if (currentUser && messages.length === 0) {
+      sendMessage("").then((response: { response: string }) => {
+        initializeMessages(response.response);
+      });
+    }
+  }, [currentUser, messages.length, initializeMessages]);
+  
   useEffect(() => {
     if (!isLoading) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -33,16 +38,18 @@ export default function ChatPage() {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (inputValue.trim() === '') return;
     handleSendMessage(inputValue);
     setInputValue('');
   };
-  
+
   if (isLoading) {
     return <p className="text-center p-8">Loading...</p>;
   }
 
+  // JSX con el diseño original restaurado
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-screen bg-white">
       <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
         <Link href="/" className="text-xl font-bold">LOGO</Link>
         <div className="flex items-center gap-4">
@@ -58,8 +65,8 @@ export default function ChatPage() {
       
       <main className="flex-grow p-6 overflow-y-auto">
         <div className="flex flex-col gap-4">
-          {messages.map((msg, index) => (
-            <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+          {messages.map((msg) => (
+            <div key={msg.timestamp} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
               <p className={`max-w-xs md:max-w-md lg:max-w-lg px-4 py-2 rounded-2xl break-words whitespace-pre-wrap ${
                   msg.sender === 'user'
                     ? 'bg-blue-500 text-white'
