@@ -1,8 +1,8 @@
 # backend/app/crud.py
 
 import time
-from sqlalchemy.orm import Session, joinedload # <--- Importa 'joinedload'
-from . import models, schemas
+from sqlalchemy.orm import Session, joinedload
+from . import models, schemas, email_utils # <--- Importamos el nuevo módulo
 from passlib.context import CryptContext
 from datetime import date
 from typing import Optional
@@ -56,11 +56,13 @@ def get_families(db: Session, skip: int = 0, limit: int = 100):
     
     return db.query(models.Family).offset(skip).limit(limit).all()
 
-def create_family_member(db: Session, members: List[schemas.MemberCreate], family_id: int): # <-- Firma correcta
+def create_family_member(db: Session, members: List[schemas.MemberCreate], family_id: int, inviting_user: models.User):
     created_users = []
+    family = get_family(db, family_id)
+    if not family:
+        return []
+
     for member in members:
-        # ... (cuerpo de la función existente) ...
-        # (El cuerpo que me mostraste es correcto, lo mantenemos)
         if member.email and get_user_by_email(db, member.email):
             continue
         
@@ -68,11 +70,26 @@ def create_family_member(db: Session, members: List[schemas.MemberCreate], famil
         temp_email = member.email if member.email else f"temp_{member.name.replace(' ', '_').lower()}_{unique_id}@choresapp.com"
 
         db_user = models.User(
-            name=member.name, email=temp_email, hashed_password="", family_id=family_id,
-            status="pending_invitation", onboarding_step="completed"
+            name=member.name, 
+            email=temp_email, 
+            hashed_password="", 
+            family_id=family_id,
+            status="pending_invitation", 
+            onboarding_step="invitation_pending"
         )
-        db.add(db_user); db.commit(); db.refresh(db_user)
+        db.add(db_user)
+        db.commit()
+        db.refresh(db_user)
         created_users.append(db_user)
+
+        # AC 4: Si se proporcionó un email, se envía la invitación.
+        if member.email:
+            email_utils.send_invitation_email(
+                member_email=member.email,
+                family_name=family.name,
+                inviting_user_name=inviting_user.name
+            )
+            
     return created_users
     
 def create_family(db: Session, family: schemas.FamilyCreate):
@@ -89,7 +106,6 @@ def update_family(db: Session, family_id: int, family_update_data: dict):
     """
     db_family = get_family(db, family_id)
     if db_family:
-        # Iteramos sobre el diccionario de datos para actualizar el objeto
         for key, value in family_update_data.items():
             setattr(db_family, key, value)
         db.commit()

@@ -25,6 +25,8 @@ services:
     environment:
       - DATABASE_URL=postgresql://user:password@db:5432/mydatabase
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - RESEND_API_KEY=${RESEND_API_KEY}  
+      - SENDER_EMAIL=${SENDER_EMAIL}
     depends_on:
       db: 
         condition: service_healthy

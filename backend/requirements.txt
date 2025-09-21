@@ -1,8 +1,7 @@
 # backend/requirements.txt
-
 fastapi
 uvicorn[standard]
-pydantic
+pydantic  # <-- LÍNEA CORREGIDA
 
 # ORM and Database
 sqlalchemy
@@ -20,6 +19,9 @@ python-json-logger
 
 # LLM Provider
 anthropic>=0.25.0
+
+# Transactional Emails
+resend
 
 # Testing
 pytest
