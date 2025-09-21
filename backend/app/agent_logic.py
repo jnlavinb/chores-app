@@ -1,3 +1,5 @@
+# backend/app/agent_logic.py
+
 import json
 import re
 from sqlalchemy.orm import Session
@@ -80,51 +82,45 @@ async def _handle_onboarding_home_description(db: Session, user: models.User, me
     )
 
 async def _handle_onboarding_chore_confirmation(db: Session, user: models.User, message: str) -> str:
+    # AHORA EL ONBOARDING TERMINA AQUÍ. INVITAR SERÁ UNA ACCIÓN SEPARADA.
     crud.update_user_conversation_state(
         db, user.id,
-        state=ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION,
+        state=ConversationState.IDLE,
         context={}
     )
-    return "¡Perfecto! Ahora, para poder asignar tareas, por favor, dime quiénes viven en casa."
+    return "¡Perfecto! Hemos terminado la configuración inicial. Ahora puedes añadir tareas, completarlas o invitar a miembros de tu familia diciendo, por ejemplo, 'invita a Juan'."
 
-async def _handle_onboarding_members_description(db: Session, user: models.User, message: str) -> str:
-    extracted_names = await llm_service.extract_family_members_from_description(message)
-    if not extracted_names:
-        return "No pude identificar los nombres. ¿Podrías intentarlo de nuevo?"
-
-    context = {"extracted_names": extracted_names}
-    crud.update_user_conversation_state(
-        db, user.id,
-        state=ConversationState.ONBOARDING_AWAITING_MEMBERS_CONFIRMATION,
-        context=context
-    )
-    names_list_str = ", ".join(extracted_names)
-    return f"Ok, he entendido que los miembros de la familia son: {names_list_str}. ¿Es correcto?"
-
-async def _handle_onboarding_members_confirmation(db: Session, user: models.User, message: str) -> str:
-    if "no" in message.lower():
-        crud.update_user_conversation_state(
-            db, user.id,
-            state=ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION,
-            context={}
-        )
-        return "Entendido. Por favor, dime de nuevo los nombres de los miembros de tu familia."
-
+# --- NUEVAS FUNCIONES PARA EL FLUJO DE INVITACIÓN ---
+async def _handle_awaiting_member_to_invite_email(db: Session, user: models.User, message: str) -> str:
+    """Maneja la respuesta del usuario cuando se le pide el email."""
     context = user.conversation_context or {}
-    names_to_create = context.get("extracted_names", [])
-    members_to_create = [schemas.MemberCreate(name=name) for name in names_to_create]
-    
-    if members_to_create:
-        crud.create_family_member(db, members=members_to_create, family_id=user.family_id)
+    member_name_to_invite = context.get("member_name_to_invite")
 
-    crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
-    return "¡Genial! He añadido a todos a la familia. ¿Qué te gustaría hacer primero?"
+    if not member_name_to_invite:
+        crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+        return "Lo siento, me he perdido. ¿A quién querías invitar?"
+
+    # Simplificación: Asumimos que el mensaje es el email. Faltaría validación.
+    member_email = message.strip()
+    
+    member_data = schemas.MemberCreate(name=member_name_to_invite, email=member_email)
+    
+    crud.create_family_member(
+        db, 
+        members=[member_data], 
+        family_id=user.family_id, 
+        inviting_user=user
+    )
+
+    crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+    return f"¡Hecho! He enviado una invitación a {member_name_to_invite} a la dirección {member_email}."
+
+# --- FIN DE NUEVAS FUNCIONES ---
 
 async def handle_idle_state(db: Session, user: models.User, message: str) -> str:
     """Maneja la conversación normal siguiendo la arquitectura en capas."""
     msg_lower = message.lower().strip()
     
-    # --- Capa 1: Reglas Simples y Comandos ---
     if msg_lower in ["hola", "buenos días", "buenas tardes"]:
         return f"¡Hola, {user.name}! ¿En qué puedo ayudarte hoy?"
     if msg_lower in ["ayuda", "/ayuda", "help", "comandos"]:
@@ -132,11 +128,25 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             "Puedo ayudarte a gestionar las tareas de tu hogar. Intenta decirme cosas como:\n"
             "- 'Añade comprar pan para mañana'\n"
             "- '¿Qué tareas quedan pendientes?'\n"
-            "- 'Hoy no puedo limpiar la cocina'\n"
+            "- 'Invita a Juan a la familia'\n"
             "- 'Ya terminé de sacar la basura'"
         )
 
-    # --- Capa 2: Consultas a BD y Heurísticas ---
+    # --- LÓGICA DE INVITACIÓN MEJORADA ---
+    # Usamos una expresión regular para detectar la intención de invitar de forma más flexible.
+    # Frases como "invita a Juan", "quiero añadir a María", "añade a Pedro a la familia" ahora funcionarán.
+    invitation_match = re.search(r'(invita|añade)\s+a\s+([a-zA-Z\s]+)', msg_lower)
+    if invitation_match:
+        member_name = invitation_match.group(2).strip().title()
+        context = {"member_name_to_invite": member_name}
+        crud.update_user_conversation_state(
+            db, user.id,
+            state=ConversationState.AWAITING_MEMBER_TO_INVITE_EMAIL,
+            context=context
+        )
+        return f"¡Claro! ¿Cuál es el correo electrónico de {member_name}?"
+    # --- FIN DE LA LÓGICA MEJORADA ---
+    
     if any(k in msg_lower for k in ["qué tareas hay", "que queda", "qué falta", "pendientes"]):
         pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
         if not pending_chores: return NO_PENDING_CHORES_REPLY
@@ -145,9 +155,9 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
 
     if any(k in msg_lower for k in ["quienes son", "miembros", "familia"]):
         members = crud.get_family_members(db, family_id=user.family_id)
-        active_members = [m.name for m in members if m.status == 'active']
-        if not active_members: return "Aún no hay miembros activos en tu familia."
-        return f"Los miembros de tu familia son:\n" + "\n".join([f"- {name}" for name in active_members])
+        if not members: return "Aún no hay miembros en tu familia."
+        member_names = [m.name for m in members]
+        return f"Los miembros de tu familia son:\n" + "\n".join([f"- {name}" for name in member_names])
 
     completion_keywords = ["listo", "terminé", "ya", "hecho", "completado"]
     if any(keyword in msg_lower for keyword in completion_keywords):
@@ -156,7 +166,6 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             response = await llm_service.complete_chore_with_llm(message, user, db)
         return response
 
-    # --- Capa 2.5: Detección de intenciones complejas (LLM barato) ---
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if pending_chores:
         chore_to_postpone_id = await llm_service.identify_chore_for_postponing(message, pending_chores)
@@ -169,7 +178,6 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             )
             return "¿No hay problema. La muevo para mañana?"
 
-    # --- Capa 3: Creación de Tareas (LLM principal) y Fallback ---
     if not await llm_service._is_in_scope_intent(message):
         return OUT_OF_SCOPE_REPLY
 
@@ -177,14 +185,16 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
 
 # --- Función Principal (Enrutador) ---
 async def handle_chat_message(db: Session, user: models.User, message: str) -> str:
+    # He eliminado los manejadores de onboarding para descripción de miembros
+    # ya que esa lógica ahora es manejada por el flujo de invitación.
     state = ConversationState(user.conversation_state)
     state_handlers = {
         ConversationState.IDLE: handle_idle_state,
         ConversationState.AWAITING_POSTPONE_CONFIRMATION: _handle_postpone_confirmation,
         ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION: _handle_onboarding_home_description,
         ConversationState.ONBOARDING_AWAITING_CHORE_CONFIRMATION: _handle_onboarding_chore_confirmation,
-        ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION: _handle_onboarding_members_description,
-        ConversationState.ONBOARDING_AWAITING_MEMBERS_CONFIRMATION: _handle_onboarding_members_confirmation,
+        # --- AÑADIMOS EL NUEVO MANEJADOR ---
+        ConversationState.AWAITING_MEMBER_TO_INVITE_EMAIL: _handle_awaiting_member_to_invite_email,
     }
     handler = state_handlers.get(state)
     if handler:
