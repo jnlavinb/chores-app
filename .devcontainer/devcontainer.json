@@ -5,6 +5,8 @@
   ],
   "service": "backend",
   "workspaceFolder": "/app",
+  "remoteUser": "dev",
+
   "customizations": {
     "vscode": {
       "extensions": [
