@@ -1,3 +1,4 @@
+// frontend/app/store/useAuthStore.ts (Versión Definitiva)
 import { create } from 'zustand';
 import { User } from '../models/family';
 import { getCurrentUser, logout } from '../services/api';
@@ -13,17 +14,24 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set) => ({
   currentUser: null,
-  isLoading: true,
+  isLoading: true, // El estado inicial es 'cargando'
   error: null,
 
   initializeSession: async (router) => {
+    // No establecemos isLoading a true aquí porque ya es el estado inicial.
     try {
-      set({ isLoading: true, error: null });
       const user = await getCurrentUser();
-      set({ currentUser: user, isLoading: false });
+      if (user) {
+        set({ currentUser: user, isLoading: false });
+      } else {
+        // Si no hay usuario, la sesión no es válida.
+        set({ currentUser: null, isLoading: false });
+        router.push('/login');
+      }
     } catch (error) {
-      console.error("Session initialization failed:", error);
-      set({ currentUser: null, isLoading: false, error: 'Failed to initialize session.' });
+      // Este catch es por si getCurrentUser tuviera un error inesperado
+      console.error("Session initialization failed unexpectedly:", error);
+      set({ currentUser: null, isLoading: false });
       router.push('/login');
     }
   },

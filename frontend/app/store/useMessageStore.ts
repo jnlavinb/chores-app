@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { sendMessage } from '../services/api';
 import { useAuthStore } from './useAuthStore';
+import { useErrorStore } from './useErrorStore';
 
 interface Message {
   text: string;
@@ -33,22 +34,29 @@ export const useMessageStore = create<MessageState>((set, get) => ({
   handleSendMessage: async (inputValue) => {
     if (inputValue.trim() === '') return;
 
-    // Añadir el mensaje del usuario inmediatamente
     get().addMessage(inputValue, 'user');
 
     try {
-      // Verificar que el usuario esté autenticado antes de enviar
       const isAuthenticated = useAuthStore.getState().currentUser;
       if (!isAuthenticated) {
         throw new Error("User is not authenticated.");
       }
 
       const data = await sendMessage(inputValue);
-      get().addMessage(data.response, 'agent');
+
+      // --- 2. ESTA ES LA CORRECCIÓN ---
+      // Solo añadimos el mensaje del agente si la llamada a la API fue exitosa (no devolvió null)
+      if (data) {
+        get().addMessage(data.response, 'agent');
+      }
+      // Si 'data' es null, nuestro servicio api.ts ya se encargó de mostrar el Toast de error.
+      // No necesitamos hacer nada más aquí.
+
     } catch (error: any) {
-      console.error("Failed to send message:", error);
-      const errorMessage = error.message || "I'm having trouble connecting. Please try again.";
-      get().addMessage(errorMessage, 'agent');
+      // Este bloque 'catch' ahora solo capturará errores que no son de la API,
+      // como el de "User not authenticated."
+      console.error("Error within handleSendMessage:", error);
+      useErrorStore.getState().setError(error.message || 'An unexpected error occurred.');
     }
   },
 }));
