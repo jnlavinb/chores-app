@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { login } from '../services/api';
 
 export default function LoginForm() {
   const [email, setEmail] = useState('');
@@ -18,40 +19,26 @@ export default function LoginForm() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError('');
-
+    setError(''); // Para errores de validación del formulario
     if (!email || !password) {
       setError('Both email and password are required.');
       return;
     }
-    
     setIsLoading(true);
 
-    try {
-      const formData = new URLSearchParams();
-      formData.append('username', email);
-      formData.append('password', password);
+    const formData = new URLSearchParams();
+    formData.append('username', email);
+    formData.append('password', password);
+    
+    const success = await login(formData);
 
-      const response = await fetch('/api/token', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to login');
-      }
-      
+    if (success) {
       router.push('/chat');
-
-    } catch (error: any) {
-      setError(error.message);
-    } finally {
-      setIsLoading(false);
     }
+    
+    // Si login() devuelve false, el Toast ya mostró el error.
+    // Solo necesitamos detener el estado de carga.
+    setIsLoading(false);
   };
 
   return (

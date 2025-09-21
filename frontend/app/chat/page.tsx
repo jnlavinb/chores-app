@@ -1,3 +1,4 @@
+// frontend/app/chat/page.tsx (Versión Final y Corregida)
 'use client';
 
 import { useEffect, useState, useRef, FormEvent } from 'react';
@@ -11,30 +12,36 @@ export default function ChatPage() {
   const router = useRouter();
   const [inputValue, setInputValue] = useState('');
   
-  // Lógica de los nuevos stores (Correcta)
+  // Obtenemos los estados y acciones de nuestros stores
   const { currentUser, isLoading, initializeSession, handleLogout } = useAuthStore();
   const { messages, handleSendMessage, initializeMessages } = useMessageStore();
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Efectos para inicializar y gestionar el chat (Correctos)
+  // --- LÓGICA DE INICIALIZACIÓN CORREGIDA ---
+  // Este es el único useEffect que necesitamos para la inicialización.
   useEffect(() => {
+    // La función initializeSession ahora se encarga de todo:
+    // verificar el usuario, manejar el estado de carga y redirigir si es necesario.
     initializeSession(router);
-  }, [initializeSession, router]);
+  }, [initializeSession, router]); // Se ejecuta una vez al montar el componente
 
+  // Este useEffect se encarga de pedir el primer mensaje del agente,
+  // PERO solo después de que la carga haya terminado y tengamos un usuario.
   useEffect(() => {
-    if (currentUser && messages.length === 0) {
-      sendMessage("").then((response: { response: string }) => {
-        initializeMessages(response.response);
+    if (!isLoading && currentUser && messages.length === 0) {
+      sendMessage("").then((response) => {
+        if (response) {
+          initializeMessages(response.response);
+        }
       });
     }
-  }, [currentUser, messages.length, initializeMessages]);
+  }, [isLoading, currentUser, messages.length, initializeMessages]);
   
+  // Este useEffect se encarga de hacer scroll hacia abajo cuando llegan mensajes.
   useEffect(() => {
-    if (!isLoading) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [messages, isLoading]);
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -43,17 +50,26 @@ export default function ChatPage() {
     setInputValue('');
   };
 
+  // --- LÓGICA DE RENDERIZADO ---
+  // Si isLoading es true, mostramos "Loading...". 
+  // Nuestro useAuthStore corregido ahora garantiza que isLoading se ponga en 'false'
   if (isLoading) {
     return <p className="text-center p-8">Loading...</p>;
   }
 
-  // JSX con el diseño original restaurado
+  // Si no estamos cargando y NO hay usuario, significa que la redirección está en curso.
+  // Renderizar null evita cualquier parpadeo o error.
+  if (!currentUser) {
+    return null;
+  }
+
+  // Si llegamos aquí, la carga terminó y tenemos un usuario válido.
   return (
     <div className="flex flex-col h-screen bg-white">
       <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
         <Link href="/" className="text-xl font-bold">LOGO</Link>
         <div className="flex items-center gap-4">
-          <span className="font-medium">Welcome, {currentUser?.name}!</span>
+          <span className="font-medium">Welcome, {currentUser.name}!</span>
           <button 
             onClick={() => handleLogout(router)}
             className="flex items-center gap-2 px-4 py-2 rounded-md hover:bg-yellow-500 transition-colors"

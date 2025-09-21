@@ -1,152 +1,131 @@
-// frontend/app/services/api.ts
+// frontend/app/services/api.ts (Versión Final y Robusta)
 
+import { useErrorStore } from '../store/useErrorStore';
 import { Family, User } from '../models/family';
 import { Chore } from '@/app/models/chore';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
-// Helper function to configure fetch options
+
 const getFetchOptions = (method: string, body?: any) => {
-  const options: RequestInit = {
-    method: method,
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    credentials: 'include',
-  };
-  if (body) {
-    options.body = JSON.stringify(body);
-  }
+  const options: RequestInit = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
+  if (body) { options.body = JSON.stringify(body); }
   return options;
 };
 
-export const getTodayBriefing = async (): Promise<Chore[]> => {
-  const response = await fetch(`${API_URL}/users/me/today-briefing`, {
-    method: 'GET',
-    credentials: 'include',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch today\'s briefing');
+async function handleApiError(response: Response, defaultErrorMessage: string): Promise<null> {
+  let errorDetail = defaultErrorMessage;
+  try {
+    const errorData = await response.json();
+    errorDetail = errorData.detail || defaultErrorMessage;
+  } catch (e) {
+    errorDetail = response.statusText || defaultErrorMessage;
   }
-
-  return response.json();
-};
-
-export const updateChore = async (
-  choreId: number,
-  choreData: { status?: string; due_date?: string },
-): Promise<Chore> => {
-  const response = await fetch(`${API_URL}/chores/${choreId}`, getFetchOptions('PATCH', choreData));
-
-  if (!response.ok) {
-    throw new Error('Failed to update chore');
-  }
-
-  return response.json();
-};
-
-export const getChores = async (): Promise<Chore[]> => {
-  const response = await fetch(`${API_URL}/chores/`, {
-    method: 'GET',
-    credentials: 'include',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch chores');
-  }
-
-  return response.json();
-};
-
-export interface ChatApiResponse {
-  text: string;
-  next_state?: string; 
-  context?: Record<string, any>;
+  useErrorStore.getState().setError(errorDetail);
+  return null;
 }
 
-export const postChatMessage = async (
-  text: string,
-  conversation_state?: string, 
-  context?: Record<string, any>
-): Promise<ChatApiResponse> => {
-  const body = { text, conversation_state, context }; 
-  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', body));
-
-  if (!response.ok) {
-    throw new Error('Failed to send message to chat');
-  }
-  return response.json();
-};
-
-export const createChore = async (
-  choreData: { description: string },
-): Promise<Chore> => {
-  const response = await fetch(`${API_URL}/chores/`, getFetchOptions('POST', choreData));
-
-  if (!response.ok) {
-    throw new Error('Failed to create chore');
-  }
-
-  return response.json();
-};
-
-export const logout = async (): Promise<void> => {
-    const response = await fetch(`${API_URL}/logout`, {
-        method: 'POST',
-        credentials: 'include',
-    });
-
-    if (!response.ok) {
-        throw new Error('Logout failed');
+export const login = async (formData: URLSearchParams): Promise<boolean> => {
+    try {
+        const response = await fetch(`${API_URL}/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            credentials: 'include',
+            body: formData,
+        });
+        if (!response.ok) {
+            await handleApiError(response, 'Failed to login');
+            return false;
+        }
+        return true;
+    } catch (error) {
+        useErrorStore.getState().setError("I'm having trouble connecting. Please try again.");
+        return false;
     }
 };
 
-export const getCurrentUser = async (): Promise<User> => {
-  const response = await fetch(`${API_URL}/users/me/`, {
-    method: 'GET',
-    credentials: 'include',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch current user');
+export const sendMessage = async (message: string): Promise<{ response: string } | null> => {
+  try {
+    const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
+    if (!response.ok) return handleApiError(response, 'Failed to send message');
+    return response.json();
+  } catch (error) {
+    useErrorStore.getState().setError("I'm having trouble connecting. Please try again.");
+    return null;
   }
-
-  return response.json();
 };
 
-export const getChatInit = async (): Promise<{ initial_message: string }> => {
-  const response = await fetch(`${API_URL}/chat/init`, {
-    method: 'GET',
-    credentials: 'include',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to initialize chat');
+export const getCurrentUser = async (): Promise<User | null> => {
+  try {
+    const response = await fetch(`${API_URL}/users/me/`, getFetchOptions('GET'));
+    if (!response.ok) throw new Error('Not authenticated');
+    return response.json();
+  } catch (error) {
+    console.error("Auth check failed, user will be redirected.");
+    return null;
   }
-
-  return response.json();
 };
 
-export const sendMessageToChat = async (message: string): Promise<string> => {
-  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
 
-  if (!response.ok) {
-    throw new Error('Failed to send message');
-  }
+// ... (El resto de funciones siguen el mismo patrón robusto) ...
 
-  const data = await response.json();
-  return data.reply;
+export const getTodayBriefing = async (): Promise<Chore[] | null> => {
+    try {
+        const response = await fetch(`${API_URL}/users/me/today-briefing`, getFetchOptions('GET'));
+        if (!response.ok) return handleApiError(response, "Failed to fetch today's briefing");
+        return response.json();
+    } catch (error) {
+        useErrorStore.getState().setError("Could not get briefing. Please check your connection.");
+        return null;
+    }
 };
 
-// Función genérica para chatear
-export const sendMessage = async (message: string): Promise<{ response: string }> => {
-  const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: 'Failed to send message' }));
-    throw new Error(errorData.detail || 'Failed to send message');
-  }
-
-  return response.json();
+export const updateChore = async (choreId: number, choreData: { status?: string; due_date?: string }): Promise<Chore | null> => {
+    try {
+        const response = await fetch(`${API_URL}/chores/${choreId}`, getFetchOptions('PATCH', choreData));
+        if (!response.ok) return handleApiError(response, 'Failed to update chore');
+        return response.json();
+    } catch (error) {
+        useErrorStore.getState().setError("Could not update chore. Please check your connection.");
+        return null;
+    }
 };
+
+export const getChores = async (): Promise<Chore[] | null> => {
+    try {
+        const response = await fetch(`${API_URL}/chores/`, getFetchOptions('GET'));
+        if (!response.ok) return handleApiError(response, 'Failed to fetch chores');
+        return response.json();
+    } catch (error) {
+        useErrorStore.getState().setError("Could not fetch chores. Please check your connection.");
+        return null;
+    }
+};
+
+export const createChore = async (choreData: { description: string }): Promise<Chore | null> => {
+    try {
+        const response = await fetch(`${API_URL}/chores/`, getFetchOptions('POST', choreData));
+        if (!response.ok) return handleApiError(response, 'Failed to create chore');
+        return response.json();
+    } catch (error) {
+        useErrorStore.getState().setError("Could not create chore. Please check your connection.");
+        return null;
+    }
+};
+
+
+
+export const logout = async (): Promise<boolean> => {
+    try {
+        const response = await fetch(`${API_URL}/logout`, getFetchOptions('POST'));
+        if (!response.ok) {
+            await handleApiError(response, 'Logout failed');
+            return false;
+        }
+        return true;
+    } catch (error) {
+        useErrorStore.getState().setError("Could not log out. Please check your connection.");
+        return false;
+    }
+};
+
