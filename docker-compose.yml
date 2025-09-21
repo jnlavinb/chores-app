@@ -14,7 +14,11 @@ services:
 
   # Backend (FastAPI) - NO LONGER EXPOSES A PORT
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        - UID=${UID}
+        - GID=${GID}
     # ports: - "8000:8000" # This line is removed
     volumes:
       - ./backend:/app
