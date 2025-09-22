@@ -14,6 +14,10 @@ def get_user_by_email(db: Session, email: str):
     
     return db.query(models.User).filter(models.User.email == email).first()
 
+def get_user_by_id(db: Session, user_id: int):
+    """Obtiene un usuario por su ID."""
+    return db.query(models.User).filter(models.User.id == user_id).first()
+
 def create_user(db: Session, user: schemas.UserCreate):
     
     existing_user = get_user_by_email(db, user.email)
@@ -177,3 +181,20 @@ def update_user_conversation_state(db: Session, user_id: int, state: str, contex
         db.commit()
         db.refresh(db_user)
     return db_user
+
+def get_user_by_name_in_family(db: Session, name: str, family_id: int) -> Optional[models.User]:
+    """Encuentra a un usuario por su nombre dentro de una familia específica."""
+    return db.query(models.User).filter(
+        models.User.name.ilike(f"%{name}%"), 
+        models.User.family_id == family_id
+    ).first()
+
+def remove_user_from_family(db: Session, user_to_remove: models.User) -> models.User:
+    """
+    Desvincula a un usuario de su familia estableciendo family_id a NULL.
+    (AC 4) No elimina el registro del usuario.
+    """
+    user_to_remove.family_id = None
+    db.commit()
+    db.refresh(user_to_remove)
+    return user_to_remove
