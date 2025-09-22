@@ -40,15 +40,14 @@ async def suggest_chores_from_description(description: str) -> List[str]:
         return ["Limpiar la cocina", "Sacar la basura", "Pasar la aspiradora", "Hacer la colada", "Limpiar los baños"]
 
 async def extract_family_members_from_description(description: str) -> List[str]:
-    """
-    AC 5: Usa el LLM para extraer los nombres de los miembros de la familia de una frase.
-    """
     prompt = f"""
     El usuario ha descrito su familia con la siguiente frase: "{description}".
     Extrae únicamente los nombres propios de las personas mencionadas.
     Devuelve la respuesta como un objeto JSON con una única clave "members" que contenga un array de strings con los nombres.
     Si el usuario se incluye a sí mismo como 'yo', 'mi' o con su nombre, inclúyelo también.
-    Ejemplo de respuesta: {{"members": ["Ana", "Leo", "Juan"]}}
+    Si no se mencionan nombres (ej. "vivo solo"), devuelve un JSON con un array vacío.
+    Ejemplo de respuesta para "Somos Ana, Leo y Juan": {{"members": ["Ana", "Leo", "Juan"]}}
+    Ejemplo de respuesta para "Vivo solo": {{"members": []}}
     """
     try:
         response = await client.messages.create(
@@ -57,8 +56,12 @@ async def extract_family_members_from_description(description: str) -> List[str]
             messages=[{"role": "user", "content": prompt}],
         )
         content = response.content[0].text
-        data = json.loads(content)
-        return data.get("members", [])
+        # --- LÓGICA CORREGIDA ---
+        json_match = re.search(r'\{.*\}', content, re.DOTALL)
+        if json_match:
+            data = json.loads(json_match.group(0))
+            return data.get("members", [])
+        return [] # Devolvemos lista vacía si la respuesta no es un JSON.
     except (json.JSONDecodeError, IndexError, KeyError, anthropic.APIError) as e:
         print(f"Error en LLM (extract_family_members): {e}")
         return []
