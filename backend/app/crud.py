@@ -140,7 +140,7 @@ def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
     """
     db_chore = db.query(models.Chore).filter(models.Chore.id == chore_id).first()
     if db_chore:
-        update_data = chore_update.dict(exclude_unset=True)
+        update_data = chore_update.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(db_chore, key, value)
         db.commit()
