@@ -111,9 +111,32 @@ async def _handle_awaiting_member_to_invite_email(db: Session, user: models.User
     crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
     return f"¡Hecho! He enviado una invitación a {member_name_to_invite} a la dirección {member_email}."
 
+async def _handle_awaiting_remove_confirmation(db: Session, user: models.User, message: str) -> str:
+    context = user.conversation_context or {}
+    member_to_remove_id = context.get("member_to_remove_id")
+
+    if not member_to_remove_id:
+        crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+        return "Lo siento, hubo un error. ¿A quién querías eliminar?"
+    
+    if "sí" in message.lower() or "si" in message.lower():
+        member_to_remove = crud.get_user_by_id(db, user_id=member_to_remove_id)
+        if not member_to_remove or member_to_remove.family_id != user.family_id:
+             crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+             return "Parece que ese miembro ya no está en tu familia."
+        
+        crud.remove_user_from_family(db, user_to_remove=member_to_remove)
+        crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+        return f"Hecho. {member_to_remove.name} ha sido eliminado de la familia."
+    else:
+        crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+        return "Entendido. No se ha eliminado a nadie."
+
 async def handle_idle_state(db: Session, user: models.User, message: str) -> str:
+    """Maneja la conversación normal siguiendo la arquitectura en capas."""
     msg_lower = message.lower().strip()
     
+    # --- Capa 1: Reglas Simples y Comandos ---
     if msg_lower in ["hola", "buenos días", "buenas tardes"]:
         return f"¡Hola, {user.name}! ¿En qué puedo ayudarte hoy?"
     if msg_lower in ["ayuda", "/ayuda", "help", "comandos"]:
@@ -125,6 +148,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             "- 'Ya terminé de sacar la basura'"
         )
 
+    # Lógica de invitación
     invitation_match = re.search(r'(invit\w*|añade)\s+a\s+([a-zA-Z\s]{2,30})', msg_lower)
     if invitation_match and "lista" not in msg_lower:
         member_name = invitation_match.group(2).strip().title()
@@ -135,7 +159,31 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             context=context
         )
         return f"¡Claro! ¿Cuál es el correo electrónico de {member_name}?"
-    
+
+    # --- BLOQUE DE CÓDIGO AÑADIDO PARA HT-11 ---
+    # Lo he colocado aquí, junto a otras lógicas de comandos directos.
+    removal_match = re.search(r'\b(elimina|saca|quita)\s+a\s+([a-zA-Z\s]{2,30})', msg_lower)
+    if removal_match:
+        member_name = removal_match.group(2).strip().title()
+        
+        if member_name.lower() == user.name.lower():
+            return "No puedes eliminarte a ti mismo."
+
+        member_to_remove = crud.get_user_by_name_in_family(db, name=member_name, family_id=user.family_id)
+        
+        if not member_to_remove:
+            return f"No encontré a nadie llamado '{member_name}' en tu familia."
+
+        context = {"member_to_remove_id": member_to_remove.id}
+        crud.update_user_conversation_state(
+            db, user.id,
+            state=ConversationState.AWAITING_REMOVE_CONFIRMATION,
+            context=context
+        )
+        return f"¿Estás seguro de que quieres eliminar a {member_name} de la familia?"
+    # --- FIN DEL BLOQUE DE CÓDIGO AÑADIDO ---
+
+    # --- Capa 2: Consultas a BD y Heurísticas ---
     if any(k in msg_lower for k in ["qué tareas hay", "que queda", "qué falta", "pendientes"]):
         pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
         if not pending_chores: return NO_PENDING_CHORES_REPLY
@@ -155,6 +203,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             response = await llm_service.complete_chore_with_llm(message, user, db)
         return response
 
+    # --- Capa 2.5: Detección de intenciones complejas (LLM barato) ---
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if pending_chores:
         chore_to_postpone_id = await llm_service.identify_chore_for_postponing(message, pending_chores)
@@ -167,6 +216,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> str
             )
             return "¿No hay problema. La muevo para mañana?"
 
+    # --- Capa 3: Creación de Tareas (LLM principal) y Fallback ---
     if not await llm_service._is_in_scope_intent(message):
         return OUT_OF_SCOPE_REPLY
 
@@ -227,6 +277,7 @@ async def handle_chat_message(db: Session, user: models.User, message: str) -> s
         ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION: _handle_onboarding_home_description,
         ConversationState.ONBOARDING_AWAITING_CHORE_CONFIRMATION: _handle_onboarding_chore_confirmation,
         ConversationState.AWAITING_MEMBER_TO_INVITE_EMAIL: _handle_awaiting_member_to_invite_email,
+        ConversationState.AWAITING_REMOVE_CONFIRMATION: _handle_awaiting_remove_confirmation,
     }
     handler = state_handlers.get(state)
     if handler:

@@ -18,3 +18,6 @@ class ConversationState(str, Enum):
 
     # --- Flujo de Invitación ---
     AWAITING_MEMBER_TO_INVITE_EMAIL = "AWAITING_MEMBER_TO_INVITE_EMAIL"
+
+    # --- FLujo de eliminación ---
+    AWAITING_REMOVE_CONFIRMATION = "AWAITING_REMOVE_CONFIRMATION"

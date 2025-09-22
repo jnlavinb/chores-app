@@ -161,3 +161,29 @@ def test_chat_layer_1_simple_commands(authenticated_client: TestClient):
     response_ayuda = authenticated_client.post("/chat", json={"message": "/ayuda"})
     assert response_ayuda.status_code == 200
     assert "Puedo ayudarte a gestionar las tareas" in response_ayuda.json()["response"]
+
+def test_remove_member_conversation_flow(authenticated_client: TestClient, db_session: Session):
+    """Verifica el flujo de conversación para eliminar a un miembro."""
+    # 1. Arrange: Crear un segundo usuario en la familia.
+    user_a = authenticated_client.user
+    user_b_schema = schemas.MemberCreate(name="Juan", email="juan@example.com")
+    crud.create_family_member(db_session, [user_b_schema], user_a.family_id, inviting_user=user_a)
+
+    # 2. Act - Paso 1: Pedir eliminar a Juan.
+    response1 = authenticated_client.post("/chat", json={"message": "Elimina a Juan"})
+
+    # 3. Assert - Paso 1
+    assert response1.status_code == 200
+    assert "¿Estás seguro de que quieres eliminar a Juan de la familia?" in response1.json()["response"]
+    db_session.refresh(user_a)
+    assert user_a.conversation_state == ConversationState.AWAITING_REMOVE_CONFIRMATION
+
+    # 4. Act - Paso 2: Confirmar la eliminación.
+    response2 = authenticated_client.post("/chat", json={"message": "sí"})
+    
+    # 5. Assert - Paso 2
+    assert response2.status_code == 200
+    assert "Juan ha sido eliminado de la familia" in response2.json()["response"]
+    
+    user_b = crud.get_user_by_email(db_session, "juan@example.com")
+    assert user_b.family_id is None
