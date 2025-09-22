@@ -1,4 +1,3 @@
-# backend/app/conversation_states.py
 from enum import Enum
 
 class ConversationState(str, Enum):
@@ -12,12 +11,12 @@ class ConversationState(str, Enum):
     # --- Flujo de Onboarding ---
     ONBOARDING_AWAITING_HOME_DESCRIPTION = "ONBOARDING_AWAITING_HOME_DESCRIPTION"
     ONBOARDING_AWAITING_CHORE_CONFIRMATION = "ONBOARDING_AWAITING_CHORE_CONFIRMATION"
-
-    # --- Flujos de Conversación Comunes ---
+    ONBOARDING_AWAITING_MEMBERS_DESCRIPTION = "ONBOARDING_AWAITING_MEMBERS_DESCRIPTION"
+    ONBOARDING_AWAITING_MEMBERS_CONFIRMATION = "ONBOARDING_AWAITING_MEMBERS_CONFIRMATION"
+    
+    # --- Flujo de Posponer Tarea ---
     AWAITING_POSTPONE_CONFIRMATION = "AWAITING_POSTPONE_CONFIRMATION"
-
-    # --- Flujo de Invitación ---
+    
+    # --- Flujos de Gestión de Miembros ---
     AWAITING_MEMBER_TO_INVITE_EMAIL = "AWAITING_MEMBER_TO_INVITE_EMAIL"
-
-    # --- FLujo de eliminación ---
     AWAITING_REMOVE_CONFIRMATION = "AWAITING_REMOVE_CONFIRMATION"

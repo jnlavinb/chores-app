@@ -151,21 +151,17 @@ def remove_member_from_family_endpoint(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    """
-    Elimina (desvincula) a un miembro de la familia del usuario actual.
-    """
     if not current_user.family_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not part of a family.")
-
     if current_user.id == member_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot remove yourself.")
-
+    
     user_to_remove = crud.get_user_by_id(db, user_id=member_id)
     
     if not user_to_remove or user_to_remove.family_id != current_user.family_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Member not found in your family.")
     
-    crud.remove_user_from_family(db=db, user_to_remove=user_to_remove)
+    crud.remove_user_from_family(db=db, user_id_to_remove=user_to_remove.id, family_id=current_user.family_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @app.post("/logout")
