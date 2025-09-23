@@ -20,10 +20,6 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 
 @pytest.fixture(scope="function")
 def db_session():
-    """
-    Provee una sesión de BBDD limpia y aislada para cada test.
-    Crea todas las tablas antes de cada test y las borra todas después.
-    """
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
     try:
@@ -34,10 +30,6 @@ def db_session():
 
 @pytest.fixture(scope="function")
 def authenticated_client(db_session: Session):
-    """
-    Crea un cliente de API con un usuario de prueba ya autenticado.
-    Gracias a que depende de `db_session`, se ejecuta en un entorno limpio.
-    """
     def override_get_db():
         return db_session
 
@@ -46,21 +38,21 @@ def authenticated_client(db_session: Session):
     )
     user = crud.create_user(db=db_session, user=test_user_create)
     
-    # Forzamos que el usuario de prueba ya haya completado el onboarding
-    # para que los tests de chat normal no activen ese flujo.
+    # CORRECCIÓN CLAVE: Forzamos que el usuario de prueba ya haya completado el onboarding.
     user.onboarding_step = "completed"
+    family = crud.get_family(db_session, user.family_id)
+    family.description = "A complete test home"
     db_session.commit()
     db_session.refresh(user)
 
-
-
-    def override_get_current_user():
+    def override_get_current_user_for_test():
         return user
 
     app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_current_user] = override_get_current_user
+    app.dependency_overrides[get_current_user] = override_get_current_user_for_test
     
     client = TestClient(app)
+    client.post("/token", data={"username": user.email, "password": "pw"})
     client.user = user
     
     yield client
