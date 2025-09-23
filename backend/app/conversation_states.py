@@ -20,3 +20,6 @@ class ConversationState(str, Enum):
     # --- Flujos de Gestión de Miembros ---
     AWAITING_MEMBER_TO_INVITE_EMAIL = "AWAITING_MEMBER_TO_INVITE_EMAIL"
     AWAITING_REMOVE_CONFIRMATION = "AWAITING_REMOVE_CONFIRMATION"
+
+    # --- Flujo de Planificación Semanal  ---
+    PLANNING_AWAITING_TASK_ASSIGNMENT = "PLANNING_AWAITING_TASK_ASSIGNMENT"

@@ -10,6 +10,7 @@ class Family(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, index=True)
     description = Column(Text, nullable=True)
+    last_planning_date = Column(Date, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     users = relationship("User", back_populates="family")
 
@@ -45,3 +46,5 @@ class Chore(Base):
     assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     family = relationship("Family")
     assignee = relationship("User")
+
+
