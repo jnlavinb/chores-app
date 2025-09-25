@@ -5,11 +5,13 @@ import re
 import unicodedata
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
-from typing import Dict, Any
 from datetime import date, timedelta
+from typing import Dict, Any
 
-from . import crud, models, schemas, llm_service
+
+from . import crud, models, schemas, llm_service, email_utils
 from .conversation_states import ConversationState
+from .date_parser import parse_relative_date
 
 # --- Constantes y Normalización ---
 OUT_OF_SCOPE_REPLY = "Mi propósito es ayudarte con las tareas del hogar. ¿Puedo asistirte con alguna tarea?"
@@ -36,7 +38,7 @@ def _is_planning_needed_for_week(db: Session, user: models.User) -> bool:
     if family.last_planning_date and family.last_planning_date >= start_of_week: return False
     return True
 
-# --- Manejadores de Estado de Conversación (Todos refactorizados) ---
+# --- Manejadores de Estado de Conversación ---
 
 async def _handle_postpone_confirmation(db: Session, user: models.User, message: str) -> Dict[str, Any]:
     context = user.conversation_context or {}
@@ -57,20 +59,43 @@ async def _handle_postpone_confirmation(db: Session, user: models.User, message:
 async def _handle_onboarding_home_description(db: Session, user: models.User, message: str) -> Dict[str, Any]:
     crud.update_family(db, user.family_id, {"description": message})
     suggested_chores = await llm_service.suggest_chores_from_description(message)
-    chore_objects = [{"description": desc} for desc in suggested_chores]
-    context = {"suggested_chores": chore_objects}
+    context = {"suggested_chores": suggested_chores}
     crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_CHORE_CONFIRMATION, context=context)
     chore_list_str = "\n".join([f"- {c}" for c in suggested_chores])
-    response_text = f"¡Entendido! Basado en tu descripción, he creado esta lista de tareas inicial para ti:\n\n{chore_list_str}\n\n¿Te parece bien? Puedes decirme si quieres 'añadir' o 'quitar' alguna, o 'sí' para continuar."
-    return create_response(response_text, ["Sí, me parece bien", "Añadir tarea", "Quitar tarea"])
+    response_text = f"¡Entendido! Basado en tu descripción, he creado esta lista de tareas inicial para ti:\n\n{chore_list_str}\n\n¿Te parece bien así o prefieres modificarla?"
+    return create_response(response_text, ["Confirmar", "Modificar Tareas"])
 
 async def _handle_onboarding_chore_confirmation(db: Session, user: models.User, message: str) -> Dict[str, Any]:
+    norm_message = normalize_text(message)
     context = user.conversation_context or {}
+    if "modificar" in norm_message:
+        crud.update_user_conversation_state(
+            db, 
+            user.id, 
+            state=ConversationState.ONBOARDING_AWAITING_CHORE_MODIFICATION,
+            context=context  # <-- CORRECCIÓN: Preservar el contexto
+        )
+        return create_response("Ok, dime qué quieres cambiar. Por ejemplo: 'quita sacar la basura y añade limpiar ventanas'.")
     chores_to_create = context.get("suggested_chores", [])
-    for chore_data in chores_to_create:
-        crud.create_chore(db, schemas.ChoreCreate(description=chore_data["description"]), family_id=user.family_id)
+    for chore_desc in chores_to_create:
+        crud.create_chore(db, schemas.ChoreCreate(description=chore_desc), family_id=user.family_id)
     crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION, context={})
     return create_response("¡Perfecto! Ahora, para poder asignar tareas, por favor, dime quiénes viven en casa (incluyéndote a ti).")
+
+async def _handle_onboarding_chore_modification(db: Session, user: models.User, message: str) -> Dict[str, Any]:
+    context = user.conversation_context or {}
+    current_chores = context.get("suggested_chores", [])
+    modified_chores = await llm_service.modify_chore_list(message, current_chores)
+    new_context = {"suggested_chores": modified_chores}
+    crud.update_user_conversation_state(
+        db,
+        user.id,
+        state=ConversationState.ONBOARDING_AWAITING_CHORE_CONFIRMATION,
+        context=new_context
+    )
+    chore_list_str = "\n".join([f"- {c}" for c in modified_chores])
+    response_text = f"¡Lista actualizada! Así es como queda:\n\n{chore_list_str}\n\n¿La confirmamos?"
+    return create_response(response_text, ["Confirmar", "Modificar Tareas"])
 
 async def _handle_onboarding_members_description(db: Session, user: models.User, message: str) -> Dict[str, Any]:
     normalized_message = normalize_text(message)
@@ -80,30 +105,58 @@ async def _handle_onboarding_members_description(db: Session, user: models.User,
         crud.update_user_onboarding_step(db, user_id=user.id, step="completed")
         return create_response("¡Entendido! Ya está todo listo para empezar. ¿Qué te gustaría hacer primero?")
     
-    extracted_names = await llm_service.extract_family_members_from_description(message)
-    if not extracted_names:
-        return create_response("No pude identificar los nombres. ¿Podrías intentarlo de nuevo?")
-    
-    context = {"extracted_names": extracted_names}
+    extracted_names = await llm_service.extract_family_members_from_description(message, user_name=user.name)
+    if not extracted_names: return create_response("No pude identificar los nombres. ¿Podrías intentarlo de nuevo?")
+
+    # REGLA DE NEGOCIO (CAPA 1): Limpiar y validar la lista de nombres.
+    final_names = {name for name in extracted_names if normalize_text(name) not in ["yo", "mi"]}
+    final_names.add(user.name) # Asegurar que el usuario actual siempre esté en la lista.
+    sorted_final_names = sorted(list(final_names))
+
+    context = {"extracted_names": sorted(list(sorted_final_names))} # Guardar una lista ordenada
     crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_MEMBERS_CONFIRMATION, context=context)
-    response_text = f"Ok, he entendido que los miembros de la familia son: {', '.join(extracted_names)}. ¿Es correcto?"
-    return create_response(response_text, ["Sí, es correcto", "No, corregir"])
+    response_text = f"Ok, he entendido que los miembros de la familia son: {', '.join(sorted(list(sorted_final_names)))}. ¿Es correcto?"
+    return create_response(response_text, ["Sí, es correcto", "Corregir"])
 
 async def _handle_onboarding_members_confirmation(db: Session, user: models.User, message: str) -> Dict[str, Any]:
-    if "no" in normalize_text(message):
+    if "corregir" in normalize_text(message):
         crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION, context={})
         return create_response("Entendido. Por favor, dime de nuevo los nombres de los miembros de tu familia.")
     
     context = user.conversation_context or {}
-    extracted_names = context.get("extracted_names", [])
-    names_to_create = [name for name in extracted_names if normalize_text(name) != normalize_text(user.name)]
-    if names_to_create:
-        members_to_create = [schemas.MemberCreate(name=name) for name in names_to_create]
-        crud.create_family_member(db, members=members_to_create, family_id=user.family_id, inviting_user=user)
-        
-    crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
-    crud.update_user_onboarding_step(db, user_id=user.id, step="completed")
-    return create_response("¡Genial! He añadido a todos. Ya está todo listo para empezar. ¿Qué te gustaría hacer primero?")
+    all_names = context.get("extracted_names", [])
+    
+    other_members = [name for name in all_names if normalize_text(name) != normalize_text(user.name)]
+    
+    if not other_members:
+        crud.update_user_onboarding_step(db, user_id=user.id, step="completed")
+        crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
+        return create_response("¡Genial! Todo listo para empezar. ¿Qué te gustaría hacer?")
+
+    first_member_to_invite = other_members.pop(0)
+    new_context = {"members_to_invite": other_members, "current_invite_name": first_member_to_invite}
+    crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_MEMBER_EMAIL, context=new_context)
+    
+    return create_response(f"¡Perfecto! Comencemos con las invitaciones. ¿Cuál es el correo electrónico de {first_member_to_invite}?")
+
+async def _handle_onboarding_awaiting_member_email(db: Session, user: models.User, message: str) -> Dict[str, Any]:
+    context = user.conversation_context or {}
+    member_name = context.get("current_invite_name")
+    email_match = re.search(r'[\w\.-]+@[\w\.-]+', message)
+    if not email_match:
+        return create_response("No parece un correo válido. Por favor, introduce el email de nuevo.")
+    email = email_match.group(0)
+    crud.create_family_member(db, [schemas.MemberCreate(name=member_name, email=email)], user.family_id, user)
+    remaining_members = context.get("members_to_invite", [])
+    if remaining_members:
+        next_member = remaining_members.pop(0)
+        new_context = {"members_to_invite": remaining_members, "current_invite_name": next_member}
+        crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_MEMBER_EMAIL, context=new_context)
+        return create_response(f"¡Invitación enviada a {member_name}! Ahora, ¿cuál es el correo de {next_member}?")
+    else:
+        crud.update_user_onboarding_step(db, user_id=user.id, step="completed")
+        crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
+        return create_response(f"¡Invitación enviada a {member_name}! He añadido a todos. Ya está todo listo para empezar. ¿Qué te gustaría hacer primero?")
 
 async def _handle_awaiting_member_to_invite_email(db: Session, user: models.User, message: str) -> Dict[str, Any]:
     context = user.conversation_context or {}
@@ -111,11 +164,8 @@ async def _handle_awaiting_member_to_invite_email(db: Session, user: models.User
     if not member_name:
         crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE)
         return create_response("Me he perdido un poco. ¿A quién querías invitar?")
-    
     email_match = re.search(r'[\w\.-]+@[\w\.-]+', message)
-    if not email_match:
-        return create_response("No parece un correo electrónico válido. ¿Podrías intentarlo de nuevo?")
-    
+    if not email_match: return create_response("No parece un correo electrónico válido. ¿Podrías intentarlo de nuevo?")
     email = email_match.group(0)
     crud.create_family_member(db, [schemas.MemberCreate(name=member_name, email=email)], user.family_id, user)
     crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE)
@@ -165,6 +215,12 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> Dic
     if msg_normalized in ["ayuda", "/ayuda", "help", "comandos"]:
         return create_response("Puedo ayudarte a gestionar las tareas de tu hogar...")
 
+    if any(k in msg_normalized for k in ["que tareas hay", "que queda", "que falta", "pendientes"]):
+        pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+        if not pending_chores:
+            return create_response(NO_PENDING_CHORES_REPLY)
+        return create_response(f"Claro, estas son las tareas pendientes:\n" + "\n".join([f"- {c.description}" for c in pending_chores]))
+
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if pending_chores:
         chore_to_postpone_id = await llm_service.identify_chore_for_postponing(message, pending_chores)
@@ -188,11 +244,6 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> Dic
             return create_response(f"No encontré a nadie llamado '{member_name}' en tu familia.")
         crud.update_user_conversation_state(db, user.id, state=ConversationState.AWAITING_REMOVE_CONFIRMATION, context={"member_to_remove_id": member_to_remove.id})
         return create_response(f"¿Estás seguro de que quieres eliminar a {member_name} de la familia?", ["Sí", "No"])
-
-    if any(k in msg_normalized for k in ["que tareas hay", "que queda", "que falta", "pendientes"]):
-        if not pending_chores:
-            return create_response(NO_PENDING_CHORES_REPLY)
-        return create_response(f"Claro, estas son las tareas pendientes:\n" + "\n".join([f"- {c.description}" for c in pending_chores]))
 
     family_query_keywords = ["quienes son", "quienes somos", "miembros", "familia", "viven aqui", "vive aqui"]
     if any(k in msg_normalized for k in family_query_keywords):
@@ -225,8 +276,10 @@ async def handle_chat_message(db: Session, user: models.User, message: str) -> D
         ConversationState.AWAITING_POSTPONE_CONFIRMATION: _handle_postpone_confirmation,
         ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION: _handle_onboarding_home_description,
         ConversationState.ONBOARDING_AWAITING_CHORE_CONFIRMATION: _handle_onboarding_chore_confirmation,
+        ConversationState.ONBOARDING_AWAITING_CHORE_MODIFICATION: _handle_onboarding_chore_modification,
         ConversationState.ONBOARDING_AWAITING_MEMBERS_DESCRIPTION: _handle_onboarding_members_description,
         ConversationState.ONBOARDING_AWAITING_MEMBERS_CONFIRMATION: _handle_onboarding_members_confirmation,
+        ConversationState.ONBOARDING_AWAITING_MEMBER_EMAIL: _handle_onboarding_awaiting_member_email,
         ConversationState.AWAITING_MEMBER_TO_INVITE_EMAIL: _handle_awaiting_member_to_invite_email,
         ConversationState.AWAITING_REMOVE_CONFIRMATION: _handle_remove_confirmation,
         ConversationState.PLANNING_AWAITING_TASK_ASSIGNMENT: _handle_planning_awaiting_task_assignment,
