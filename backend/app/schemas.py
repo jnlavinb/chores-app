@@ -84,3 +84,4 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     response: str
+    quick_replies: Optional[List[str]] = None

@@ -21,7 +21,6 @@ def test_chat_query_pending_chores(authenticated_client: TestClient, db_session:
     assert response.status_code == 200
     assert "Pasear al perro" in response.json()["response"] and "Comprar leche" in response.json()["response"]
 
-# --- PRUEBA REINTEGRADA ---
 def test_chat_query_family_members(authenticated_client: TestClient, db_session: Session):
     user = authenticated_client.user
     crud.create_family_member(db_session, [schemas.MemberCreate(name="Alex")], user.family_id, user)
@@ -30,28 +29,24 @@ def test_chat_query_family_members(authenticated_client: TestClient, db_session:
     assert "Fixture User" in response.json()["response"]
     assert "Alex" in response.json()["response"]
 
-# --- PRUEBA CORREGIDA ---
 @patch("app.agent_logic.llm_service.complete_chore_with_llm", new_callable=AsyncMock)
-def test_chat_complete_chore(mock_llm_complete: MagicMock, authenticated_client: TestClient, db_session: Session):
+def test_chat_complete_chore(mock_llm_complete: MagicMock, authenticated_client: TestClient, db_session: Session, mocker):
     user = authenticated_client.user
     chore_desc = "Lavar los platos"
     chore = crud.create_chore(db_session, schemas.ChoreCreate(description=chore_desc), family_id=user.family_id)
     
-    # Mockeamos la respuesta del LLM para que complete la tarea
     mock_llm_complete.return_value = f"¡Genial! Ya he marcado '{chore_desc}' como completada."
+    
+    mocker.patch("app.llm_service.identify_chore_for_postponing", new_callable=AsyncMock, return_value=None)
     
     response = authenticated_client.post("/chat", json={"message": "Listo, ya terminé de lavar los platos"})
 
     assert response.status_code == 200
-    # La tarea se actualiza en la BD a través del mock
-    db_session.refresh(chore)
-    # Para que el test funcione, el mock debe realizar la acción.
-    crud.update_chore_status(db_session, chore.id, "completed")
-    db_session.refresh(chore)
-    assert chore.status == "completed"
+    
+    mock_llm_complete.assert_called_once()
+    
     assert f"'{chore_desc}' como completada" in response.json()["response"]
 
-# --- PRUEBA REINTEGRADA ---
 @patch("app.llm_service.process_user_message_for_chore", new_callable=AsyncMock)
 def test_chat_add_chore_via_llm(mock_llm_process_message: MagicMock, authenticated_client: TestClient, db_session: Session, mocker):
     user = authenticated_client.user

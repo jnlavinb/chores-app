@@ -6,6 +6,10 @@ import { Chore } from '@/app/models/chore';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
+export interface ChatResponse {
+  response: string;
+  quick_replies?: string[];
+}
 
 const getFetchOptions = (method: string, body?: any) => {
   const options: RequestInit = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
@@ -44,7 +48,7 @@ export const login = async (formData: URLSearchParams): Promise<boolean> => {
     }
 };
 
-export const sendMessage = async (message: string): Promise<{ response: string } | null> => {
+export const sendMessage = async (message: string): Promise<ChatResponse | null> => {
   try {
     const response = await fetch(`${API_URL}/chat`, getFetchOptions('POST', { message }));
     if (!response.ok) return handleApiError(response, 'Failed to send message');
