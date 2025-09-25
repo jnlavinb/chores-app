@@ -121,13 +121,20 @@ async def chat_with_agent(
             current_user.id, 
             state=ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION
         )
-        return {"response": f"¡Bienvenido, {current_user.name}! Soy tu asistente personal para el hogar. Para empezar, ¿podrías describirme brevemente tu casa? Por ejemplo: 'Es un departamento de 2 habitaciones y 2 baños con balcón'."}
-
-    # Procesar el mensaje a través del agente lógico
-    response_message = await agent_logic.handle_chat_message(
+        return schemas.ChatResponse(response=f"¡Bienvenido, {current_user.name}! Soy tu asistente personal para el hogar. Para empezar, ¿podrías describirme brevemente tu casa? Por ejemplo: 'Es un departamento de 2 habitaciones y 2 baños con balcón'.")
+   
+    # `handle_chat_message` ahora puede devolver un diccionario
+    agent_response = await agent_logic.handle_chat_message(
         db=db, user=current_user, message=message
     )
-    return {"response": response_message}
+
+        # --- LOG DE DEPURACIÓN ---
+    # Imprimimos la respuesta exacta que vamos a enviar.
+    print(f"DEBUG: Respuesta a punto de ser enviada: {agent_response}")
+
+    # Construimos el objeto ChatResponse a partir del diccionario
+    response_obj = schemas.ChatResponse(**agent_response)
+    return response_obj
 
 async def handle_chat(
     request: Request, 

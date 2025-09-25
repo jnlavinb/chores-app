@@ -14,20 +14,17 @@ export default function ChatPage() {
   
   // Obtenemos los estados y acciones de nuestros stores
   const { currentUser, isLoading, initializeSession, handleLogout } = useAuthStore();
-  const { messages, handleSendMessage, initializeMessages } = useMessageStore();
+  const messages = useMessageStore((state) => state.messages);
+  const quickReplies = useMessageStore((state) => state.quickReplies);
+  const handleSendMessage = useMessageStore((state) => state.handleSendMessage);
+  const initializeMessages = useMessageStore((state) => state.initializeMessages);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // --- LÓGICA DE INICIALIZACIÓN CORREGIDA ---
-  // Este es el único useEffect que necesitamos para la inicialización.
   useEffect(() => {
-    // La función initializeSession ahora se encarga de todo:
-    // verificar el usuario, manejar el estado de carga y redirigir si es necesario.
     initializeSession(router);
-  }, [initializeSession, router]); // Se ejecuta una vez al montar el componente
+  }, [initializeSession, router]); 
 
-  // Este useEffect se encarga de pedir el primer mensaje del agente,
-  // PERO solo después de que la carga haya terminado y tengamos un usuario.
   useEffect(() => {
     if (!isLoading && currentUser && messages.length === 0) {
       sendMessage("").then((response) => {
@@ -38,7 +35,6 @@ export default function ChatPage() {
     }
   }, [isLoading, currentUser, messages.length, initializeMessages]);
   
-  // Este useEffect se encarga de hacer scroll hacia abajo cuando llegan mensajes.
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -50,20 +46,20 @@ export default function ChatPage() {
     setInputValue('');
   };
 
+  // -- FUNCION PARA MANEJAR CLICK EN BOTONES ---
+  const handleQuickReplyClick = (reply: string) => {
+    handleSendMessage(reply);
+  };
+
   // --- LÓGICA DE RENDERIZADO ---
-  // Si isLoading es true, mostramos "Loading...". 
-  // Nuestro useAuthStore corregido ahora garantiza que isLoading se ponga en 'false'
   if (isLoading) {
     return <p className="text-center p-8">Loading...</p>;
   }
 
-  // Si no estamos cargando y NO hay usuario, significa que la redirección está en curso.
-  // Renderizar null evita cualquier parpadeo o error.
   if (!currentUser) {
     return null;
   }
 
-  // Si llegamos aquí, la carga terminó y tenemos un usuario válido.
   return (
     <div className="flex flex-col h-screen bg-white">
       <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
@@ -98,17 +94,32 @@ export default function ChatPage() {
       </main>
 
       <div className="p-4 bg-white border-t border-gray-200">
+        {quickReplies.length > 0 && (
+          <div className="flex justify-center gap-2 flex-wrap mb-4">
+            {quickReplies.map((reply, index) => (
+              <button
+                key={index}
+                onClick={() => handleQuickReplyClick(reply)}
+                className="px-4 py-2 bg-gray-200 text-gray-800 font-semibold rounded-full hover:bg-gray-300 transition-colors"
+              >
+                {reply}
+              </button>
+            ))}
+          </div>
+        )}
         <form className="flex gap-4" onSubmit={handleSubmit}>
           <input
             type="text"
-            className="flex-grow px-4 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500"
-            placeholder="Type your message..."
+            className="flex-grow px-4 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 disabled:bg-gray-100"
+            placeholder={quickReplies.length > 0 ? 'Select an option above' : 'Type your message...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
+            disabled={quickReplies.length > 0} 
           />
           <button
             type="submit"
-            className="bg-gray-800 text-white font-bold px-6 py-2 rounded-full hover:bg-gray-900 transition-colors"
+            className="bg-gray-800 text-white font-bold px-6 py-2 rounded-full hover:bg-gray-900 transition-colors disabled:bg-gray-400"
+            disabled={quickReplies.length > 0}
           >
             Send
           </button>
