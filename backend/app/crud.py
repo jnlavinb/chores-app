@@ -2,7 +2,8 @@
 
 import time
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import and_  # <-- ESTA ES LA IMPORTACIÓN CORRECTA PARA 'and_'
+from sqlalchemy import and_
+from sqlalchemy.orm.attributes import flag_modified  # <-- [CORRECCIÓN] Importar flag_modified
 from . import models, schemas, email_utils
 from passlib.context import CryptContext
 from datetime import date, timedelta
@@ -10,7 +11,7 @@ from typing import Optional, List, Dict, Any
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# --- Funciones de Usuario ---
+# --- Funciones de Usuario (sin cambios) ---
 def get_user_by_id(db: Session, user_id: int):
     return db.query(models.User).filter(models.User.id == user_id).first()
 
@@ -68,7 +69,7 @@ def remove_user_from_family(db: Session, user_id_to_remove: int, family_id: int)
         db.refresh(user)
     return user
 
-# --- Funciones de Familia ---
+# --- Funciones de Familia (sin cambios) ---
 def get_family(db: Session, family_id: int):
     return db.query(models.Family).options(joinedload(models.Family.users)).filter(models.Family.id == family_id).first()
 
@@ -118,7 +119,7 @@ def update_family(db: Session, family_id: int, family_update_data: dict):
 def get_family_members(db: Session, family_id: int):
     return db.query(models.User).filter(models.User.family_id == family_id).all()
 
-# --- Funciones de Tareas (Chore) ---
+# --- Funciones de Tareas (Chore) (sin cambios) ---
 def get_chores_for_user_today(db: Session, user_id: int):
     today = date.today()
     return db.query(models.Chore).filter(
@@ -165,16 +166,22 @@ def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
     return db_chore
 
 # --- Funciones de Conversación ---
-def update_user_conversation_state(db: Session, user_id: int, state: str, context: Dict[str, Any] = None):
+def update_user_conversation_state(db: Session, user_id: int, state: str, context: Optional[Dict[str, Any]] = None) -> Optional[models.User]:
     db_user = db.query(models.User).filter(models.User.id == user_id).first()
     if db_user:
         db_user.conversation_state = state
         db_user.conversation_context = context if context is not None else {}
+        
+        # [CORRECCIÓN] Notificar a SQLAlchemy que el campo JSON ha sido modificado internamente.
+        # Esto asegura que los cambios en la `planning_queue` (como .pop()) se persistan en la BD.
+        flag_modified(db_user, "conversation_context")
+
         db.commit()
         db.refresh(db_user)
     return db_user
 
-# --- Funciones de Planificación Semanal ---
+
+# --- Funciones de Planificación Semanal (sin cambios) ---
 def get_recurrent_chore_templates(db: Session, family_id: int) -> List[models.Chore]:
     """
     Obtiene todas las tareas marcadas como recurrentes para una familia,
@@ -191,21 +198,53 @@ def create_weekly_chores_from_templates(db: Session, family_id: int):
     templates = get_recurrent_chore_templates(db, family_id)
 
     for template in templates:
-        if template.recurrence_day_of_week is not None:
-            chore_date = start_of_week + timedelta(days=template.recurrence_day_of_week)
-            if chore_date >= today: # No crear tareas para días pasados
-                exists = db.query(models.Chore).filter(and_(
-                    models.Chore.family_id == family_id,
-                    models.Chore.description == template.description,
-                    models.Chore.due_date == chore_date,
-                    models.Chore.is_recurrent == False
-                )).first()
-                if not exists:
-                    db.add(models.Chore(
-                        description=template.description,
-                        family_id=family_id,
-                        due_date=chore_date,
-                        status="pending",
-                        is_recurrent=False
-                    ))
+        if template.recurrence_days and isinstance(template.recurrence_days, list):
+            for day_index in template.recurrence_days:
+                chore_date = start_of_week + timedelta(days=day_index)
+                if chore_date >= today: # No crear tareas para días pasados
+                    exists = db.query(models.Chore).filter(and_(
+                        models.Chore.family_id == family_id,
+                        models.Chore.description == template.description,
+                        models.Chore.due_date == chore_date,
+                        models.Chore.is_recurrent == False
+                    )).first()
+                    if not exists:
+                        db.add(models.Chore(
+                            description=template.description,
+                            family_id=family_id,
+                            due_date=chore_date,
+                            status="pending",
+                            is_recurrent=False
+                        ))
+    db.commit()
+
+
+def create_chore_instances_for_week(db: Session, family_id: int, description: str, days_of_week: list[int]):
+    """
+    Crea instancias de tareas no recurrentes para los días de la semana seleccionados.
+    """
+    today = date.today()
+    start_of_week = today - timedelta(days=today.weekday())
+
+    for day_index in days_of_week:
+        chore_date = start_of_week + timedelta(days=day_index)
+        
+        if chore_date >= today:
+            exists = db.query(models.Chore).filter(
+                models.Chore.family_id == family_id,
+                models.Chore.description == description,
+                models.Chore.due_date == chore_date,
+                models.Chore.is_recurrent == False
+            ).first()
+
+            if not exists:
+                new_chore_instance = models.Chore(
+                    description=description,
+                    family_id=family_id,
+                    due_date=chore_date,
+                    status="pending",
+                    is_recurrent=False
+                )
+                db.add(new_chore_instance)
+    
     db.commit()

@@ -1,58 +1,42 @@
 # backend/tests/test_e2e_chat.py
 
-import pytest
 from sqlalchemy.orm import Session
 from unittest.mock import AsyncMock
-from datetime import date
 
 from app import models
+from app.conversation_states import ConversationState
 
-# Las fixtures `authenticated_client` y `db_session` se importan automáticamente desde conftest.py
-
-# El marcador @pytest.mark.e2e ha sido eliminado.
-def test_chat_add_chore_with_mocked_llm(authenticated_client, db_session: Session, mocker):
+def test_chat_add_chore_with_mocked_llm_e2e(authenticated_client, db_session: Session, mocker):
     """
-    Test de Integración: Verifica que una petición de usuario para añadir una tarea
-    es procesada correctamente por la lógica del agente y crea una tarea en la BBDD,
-    utilizando un LLM mockeado.
+    Test End-to-End: Verifica el flujo completo de añadir una tarea, desde la petición
+    inicial hasta la creación final en la BBDD tras la confirmación del usuario.
     """
-    # 1. Arrange (Preparación)
+    # 1. Arrange
     user = authenticated_client.user
-    user_input_message = "Por favor, añade 'Comprar pan' a la lista de tareas para mañana."
+    user_input_message = "Por favor, añade 'Comprar pan' a la lista de tareas."
     
-    # Mockeamos la respuesta del LLM para que devuelva datos predecibles.
-    # Usamos AsyncMock porque la función original es asíncrona.
-    mocked_llm_response = {
-        "description": "Comprar pan",
-        "due_date": "2025-09-21"  # Usamos una fecha fija para el test
-    }
-    
-    # Mockeamos el "Gatekeeper" para asegurar que la intención se considera "IN_SCOPE"
-    mocker.patch(
-        "app.llm_service._is_in_scope_intent",
-        new_callable=AsyncMock,
-        return_value=True
-    )
-    
-    # Mockeamos la función principal de procesamiento del LLM
-    mocker.patch(
-        "app.llm_service.process_user_message_for_chore",
-        new_callable=AsyncMock,
-        return_value=mocked_llm_response
-    )
+    mocked_llm_response = {"description": "Comprar pan"}
+    mocker.patch("app.llm_service._is_in_scope_intent", new_callable=AsyncMock, return_value=True)
+    mocker.patch("app.llm_service.process_user_message_for_chore", new_callable=AsyncMock, return_value=mocked_llm_response)
 
-    # 2. Act (Acción)
-    # El endpoint /chat internamente llamará a los servicios que hemos mockeado.
-    response = authenticated_client.post("/chat", json={"message": user_input_message})
+    # 2. Act (Paso 1: Iniciar la creación de la tarea)
+    response1 = authenticated_client.post("/chat", json={"message": user_input_message})
     
-    # 3. Assert (Verificación)
-    assert response.status_code == 200
-    # La respuesta del agente debe reflejar el éxito de la operación
-    assert "Ok, he añadido 'Comprar pan' a la lista de tareas." in response.json()["response"]
+    # 3. Assert (Paso 1)
+    assert response1.status_code == 200
+    assert "¿Es una tarea que se repite durante la semana?" in response1.json()["response"]
+    db_session.refresh(user)
+    assert user.conversation_state == ConversationState.AWAITING_RECURRENCE_CONFIRMATION
+    
+    # 4. Act (Paso 2: Confirmar que NO es recurrente)
+    response2 = authenticated_client.post("/chat", json={"message": "no"})
 
-    # Verificamos directamente en la base de datos de prueba que la tarea fue creada
-    # con los datos que proveyó nuestro mock.
+    # 5. Assert (Paso 2)
+    assert response2.status_code == 200
+    assert "Ok, he añadido 'Comprar pan' a la lista como una tarea única." in response2.json()["response"]
+
+    # Verificar que la tarea se creó finalmente en la BBDD
     chore = db_session.query(models.Chore).filter(models.Chore.description == "Comprar pan").first()
     assert chore is not None
     assert chore.family_id == user.family_id
-    assert chore.due_date == date(2025, 9, 21)
+    assert chore.is_recurrent is False

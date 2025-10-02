@@ -106,35 +106,16 @@ class ChatMessage(BaseModel):
 
 @app.post("/chat", response_model=schemas.ChatResponse)
 async def chat_with_agent(
-    chat_message: ChatMessage,
+    chat_message: schemas.ChatRequest,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
     message = chat_message.message
 
-    # --- Lógica de Onboarding ---
-    # Si la familia no tiene descripción y es el primer mensaje, iniciar onboarding.
-    family = crud.get_family(db, family_id=current_user.family_id)
-    if not family.description and not message:
-        crud.update_user_conversation_state(
-            db, 
-            current_user.id, 
-            state=ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION
-        )
-        return schemas.ChatResponse(response=f"¡Bienvenido, {current_user.name}! Soy tu asistente personal para el hogar. Para empezar, ¿podrías describirme brevemente tu casa? Por ejemplo: 'Es un departamento de 2 habitaciones y 2 baños con balcón'.")
-   
-    # `handle_chat_message` ahora puede devolver un diccionario
-    agent_response = await agent_logic.handle_chat_message(
+    chat_response_object = await agent_logic.handle_chat_message(
         db=db, user=current_user, message=message
     )
-
-        # --- LOG DE DEPURACIÓN ---
-    # Imprimimos la respuesta exacta que vamos a enviar.
-    print(f"DEBUG: Respuesta a punto de ser enviada: {agent_response}")
-
-    # Construimos el objeto ChatResponse a partir del diccionario
-    response_obj = schemas.ChatResponse(**agent_response)
-    return response_obj
+    return chat_response_object
 
 async def handle_chat(
     request: Request, 

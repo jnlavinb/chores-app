@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 import datetime
 
-# --- Schemas de Usuario ---
+# --- Schemas de Usuario (sin cambios) ---
 class UserCreate(BaseModel):
     name: str
     email: str
@@ -18,7 +18,6 @@ class User(BaseModel):
     status: str
     onboarding_step: str
     created_at: datetime.datetime
-
     model_config = ConfigDict(from_attributes=True)
 
 # --- Schemas de Tareas (Chore) ---
@@ -27,13 +26,13 @@ class ChoreCreate(BaseModel):
     due_date: Optional[datetime.date] = None
     assignee_id: Optional[int] = None
     is_recurrent: Optional[bool] = False
-    recurrence_day_of_week: Optional[int] = None
+    recurrence_days: Optional[List[int]] = None
 
 class ChoreUpdate(BaseModel):
     status: Optional[str] = None
     due_date: Optional[datetime.date] = None
     is_recurrent: Optional[bool] = None
-    recurrence_day_of_week: Optional[int] = None
+    recurrence_days: Optional[List[int]] = None
 
 class Chore(BaseModel):
     id: int
@@ -45,10 +44,9 @@ class Chore(BaseModel):
     created_at: datetime.datetime
     updated_at: Optional[datetime.datetime] = None
     is_recurrent: bool
-    recurrence_day_of_week: Optional[int] = None
+    recurrence_days: Optional[List[int]] = None
     model_config = ConfigDict(from_attributes=True)
 
-# --- Schemas de Autenticación y Tokens ---
 class Token(BaseModel):
     access_token: str
     token_type: str
@@ -56,7 +54,6 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     email: Optional[str] = None
 
-# --- Schemas de Familia ---
 class FamilyBase(BaseModel):
     name: str
     description: Optional[str] = None
@@ -78,10 +75,14 @@ class MemberCreate(BaseModel):
     name: str
     email: Optional[str] = None
 
-# --- Schemas de Chat ---
 class ChatRequest(BaseModel):
     message: str
 
+class ReplyOption(BaseModel):
+    type: str
+    label: str
+    payload: dict
+
 class ChatResponse(BaseModel):
     response: str
-    quick_replies: Optional[List[str]] = None
+    reply_options: Optional[ReplyOption] = None

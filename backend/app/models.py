@@ -32,6 +32,7 @@ class User(Base):
     family_id = Column(Integer, ForeignKey("families.id"))
     family = relationship("Family", back_populates="users")
 
+
 class Chore(Base):
     __tablename__ = "chores"
     id = Column(Integer, primary_key=True, index=True)
@@ -39,7 +40,7 @@ class Chore(Base):
     status = Column(String, default="pending")
     due_date = Column(Date, nullable=True)
     is_recurrent = Column(Boolean, default=False, nullable=False)
-    recurrence_day_of_week = Column(Integer, nullable=True)
+    recurrence_days = Column(JSON, nullable=True) 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     family_id = Column(Integer, ForeignKey("families.id"))
