@@ -1,15 +1,24 @@
-// frontend/app/services/api.ts (Versión Final y Robusta)
+// frontend/app/services/api.ts
 
 import { useErrorStore } from '../store/useErrorStore';
-import { Family, User } from '../models/family';
+import { User } from '../models/family';
 import { Chore } from '@/app/models/chore';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
+// --- [CREACIÓN] Tipos de datos para la API de Chat ---
+export interface ReplyOption {
+  type: 'buttons' | 'multiselect';
+  label: string;
+  payload: {
+    options: { label: string; value: string }[];
+  };
+}
 
 export interface ChatResponse {
   response: string;
-  quick_replies?: string[];
+  reply_options?: ReplyOption;
 }
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
 const getFetchOptions = (method: string, body?: any) => {
   const options: RequestInit = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
@@ -70,9 +79,6 @@ export const getCurrentUser = async (): Promise<User | null> => {
   }
 };
 
-
-// ... (El resto de funciones siguen el mismo patrón robusto) ...
-
 export const getTodayBriefing = async (): Promise<Chore[] | null> => {
     try {
         const response = await fetch(`${API_URL}/users/me/today-briefing`, getFetchOptions('GET'));
@@ -116,8 +122,6 @@ export const createChore = async (choreData: { description: string }): Promise<C
         return null;
     }
 };
-
-
 
 export const logout = async (): Promise<boolean> => {
     try {

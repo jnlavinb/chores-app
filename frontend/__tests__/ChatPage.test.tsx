@@ -5,94 +5,115 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ChatPage from '../app/chat/page';
 import { useAuthStore } from '../app/store/useAuthStore';
 import { useMessageStore } from '../app/store/useMessageStore';
-import { sendMessage } from '../app/services/api';
+import { User } from '../app/models/family';
 
-// Mock de los módulos y stores
+// Mockear los stores de Zustand por completo
+jest.mock('../app/store/useAuthStore');
+jest.mock('../app/store/useMessageStore');
+
+// Mockear el router de Next.js
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
     push: jest.fn(),
   }),
 }));
 
-jest.mock('../app/services/api');
-const mockedSendMessage = sendMessage as jest.Mock;
+// [CORRECCIÓN] Castear los hooks a mocks de Jest a través de 'unknown' para satisfacer a TypeScript
+const mockedUseAuthStore = useAuthStore as unknown as jest.Mock;
+const mockedUseMessageStore = useMessageStore as unknown as jest.Mock;
 
-// Mock de los stores de Zustand
-const mockInitializeSession = jest.fn();
-const mockHandleLogout = jest.fn();
-const mockHandleSendMessage = jest.fn();
-const mockInitializeMessages = jest.fn();
+describe('ChatPage', () => {
+  const mockUser: User = {
+    id: 1,
+    name: 'Test User',
+    email: 'test@user.com',
+    family_id: 1,
+    onboarding_step: 'completed',
+    created_at: new Date().toISOString(),
+  };
 
-const initialAuthState = useAuthStore.getState();
-const initialMessageState = useMessageStore.getState();
+  // Mock de la función que queremos espiar
+  const handleSendMessageMock = jest.fn();
 
-beforeEach(() => {
-  // Limpiar mocks antes de cada test
-  jest.clearAllMocks();
-
-  // Resetear stores a su estado inicial
-  useAuthStore.setState(initialAuthState, true);
-  useMessageStore.setState(initialMessageState, true);
-
-  // Sobrescribir las implementaciones de los stores para el test
-  useAuthStore.setState({
-    currentUser: { id: 1, name: 'Test User', email: 'test@test.com', family_id: 1, onboarding_step: 'completed', created_at: '' },
-    isLoading: false,
-    initializeSession: mockInitializeSession,
-    handleLogout: mockHandleLogout,
+  beforeEach(() => {
+    // Limpiar todos los mocks antes de cada test
+    jest.clearAllMocks();
   });
 
-  useMessageStore.setState({
-    handleSendMessage: mockHandleSendMessage,
-    initializeMessages: mockInitializeMessages,
-  });
-});
-
-describe('ChatPage Quick Replies', () => {
-  it('NO renderiza botones si la API no los envía', () => {
-    // 1. Arrange: Estado inicial sin quickReplies
-    useMessageStore.setState({ messages: [{ text: 'Hello', sender: 'agent', timestamp: 1 }], quickReplies: [] });
-
-    render(<ChatPage />);
-    
-    // 2. Assert: No debe encontrar ningún botón con los roles que usamos
-    expect(screen.queryByRole('button', { name: 'Sí' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument();
-    // El input debe estar habilitado
-    expect(screen.getByPlaceholderText(/type your message/i)).toBeEnabled();
-  });
-
-  it('renderiza botones y deshabilita el input cuando la API los envía', () => {
-    // 1. Arrange: Simulamos un estado con quickReplies
-    const replies = ['Sí, mover a mañana', 'No, cancelar'];
-    useMessageStore.setState({ messages: [{ text: '¿Seguro?', sender: 'agent', timestamp: 1 }], quickReplies: replies });
-    
-    render(<ChatPage />);
-
-    // 2. Assert: Los botones deben estar en el documento
-    expect(screen.getByRole('button', { name: 'Sí, mover a mañana' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'No, cancelar' })).toBeInTheDocument();
-
-    // El input de texto y el botón de envío deben estar deshabilitados
-    expect(screen.getByPlaceholderText(/select an option above/i)).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-  });
-
-  it('llama a handleSendMessage con el valor del botón al hacer clic', async () => {
-    // 1. Arrange: Preparamos el estado con botones
-    const replies = ['Confirmar'];
-    useMessageStore.setState({ messages: [{ text: '¿Ok?', sender: 'agent', timestamp: 1 }], quickReplies: replies });
-
-    render(<ChatPage />);
-
-    // 2. Act: El usuario hace clic en el botón
-    const confirmButton = screen.getByRole('button', { name: 'Confirmar' });
-    fireEvent.click(confirmButton);
-
-    // 3. Assert: La función del store debe ser llamada con el texto del botón
-    await waitFor(() => {
-      expect(mockHandleSendMessage).toHaveBeenCalledWith('Confirmar');
+  it('debería mostrar el estado de "Cargando..." correctamente', () => {
+    // Arrange: Simular el estado de carga, proveyendo un mock completo del estado
+    mockedUseAuthStore.mockReturnValue({
+      currentUser: null,
+      isLoading: true,
+      initializeSession: jest.fn(),
+      handleLogout: jest.fn(),
     });
-    expect(mockHandleSendMessage).toHaveBeenCalledTimes(1);
+    mockedUseMessageStore.mockReturnValue({
+      messages: [],
+      isAwaitingButtonInput: false,
+      handleSendMessage: handleSendMessageMock,
+      initializeMessages: jest.fn(),
+      resetMessages: jest.fn(),
+    });
+
+    render(<ChatPage />);
+    
+    // Assert: Verificar que el texto de carga está visible
+    expect(screen.getByText('Cargando...')).toBeInTheDocument();
+  });
+
+  it('debería renderizar el chat, los mensajes y el input cuando la carga ha finalizado', () => {
+    // Arrange: Simular el estado final (ya cargado) con un mock completo
+    mockedUseAuthStore.mockReturnValue({
+      currentUser: mockUser,
+      isLoading: false,
+      initializeSession: jest.fn(),
+      handleLogout: jest.fn(),
+    });
+    mockedUseMessageStore.mockReturnValue({
+      messages: [{ text: 'Hola Agente', sender: 'agent', timestamp: Date.now() }],
+      isAwaitingButtonInput: false,
+      handleSendMessage: handleSendMessageMock,
+      initializeMessages: jest.fn(),
+      resetMessages: jest.fn(),
+    });
+    
+    render(<ChatPage />);
+
+    // Assert: Verificar que todos los elementos esperados están en pantalla
+    expect(screen.getByText(`¡Hola, ${mockUser.name}!`)).toBeInTheDocument();
+    expect(screen.getByText('Hola Agente')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Escribe tu mensaje...')).toBeEnabled();
+  });
+
+  it('debería llamar a handleSendMessage al enviar el formulario', async () => {
+    // Arrange: Simular estado cargado con un mock completo
+    mockedUseAuthStore.mockReturnValue({
+      currentUser: mockUser,
+      isLoading: false,
+      initializeSession: jest.fn(),
+      handleLogout: jest.fn(),
+    });
+    mockedUseMessageStore.mockReturnValue({
+      messages: [],
+      isAwaitingButtonInput: false,
+      handleSendMessage: handleSendMessageMock,
+      initializeMessages: jest.fn(),
+      resetMessages: jest.fn(),
+    });
+    
+    render(<ChatPage />);
+
+    const input = screen.getByPlaceholderText('Escribe tu mensaje...');
+    const sendButton = screen.getByText('Enviar');
+
+    // Act: El usuario escribe y envía un mensaje
+    fireEvent.change(input, { target: { value: 'Mi mensaje de prueba' } });
+    fireEvent.click(sendButton);
+
+    // Assert: Verificar que la función mockeada del store fue llamada
+    await waitFor(() => {
+        expect(handleSendMessageMock).toHaveBeenCalledWith('Mi mensaje de prueba');
+    });
   });
 });

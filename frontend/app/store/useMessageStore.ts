@@ -1,24 +1,25 @@
+// frontend/app/store/useMessageStore.ts
 import { create } from 'zustand';
-import { sendMessage } from '../services/api';
+import { sendMessage, type ChatResponse, type ReplyOption } from '../services/api';
 import { useAuthStore } from './useAuthStore';
 
-interface Message {
+export interface Message {
   text: string;
   sender: 'agent' | 'user';
   timestamp: number;
+  replyOptions?: ReplyOption;
 }
 
 const initialState = {
-  messages: [],
-  quickReplies: [],
+  messages: [] as Message[],
+  isAwaitingButtonInput: false,
 };
 
-interface MessageState {
+export interface MessageState {
   messages: Message[];
-  quickReplies: string[];
+  isAwaitingButtonInput: boolean;
   addMessage: (text: string, sender: 'agent' | 'user') => void;
-  setQuickReplies: (replies: string[]) => void; 
-  handleSendMessage: (inputValue: string) => Promise<void>;
+  handleSendMessage: (inputValue: string, payload?: any) => Promise<void>;
   initializeMessages: (initialMessage: string) => void;
   resetMessages: () => void;
 }
@@ -33,53 +34,54 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     }));
   },
 
-  setQuickReplies: (replies) => {
-    set({ quickReplies: replies });
-  },
-
   initializeMessages: (initialMessage) => {
     if (get().messages.length === 0) {
       get().addMessage(initialMessage, 'agent');
     }
   },
 
-  handleSendMessage: async (inputValue) => {
-    if (inputValue.trim() === '') return;
-
-    // 1. Añade el mensaje del usuario
-    get().addMessage(inputValue, 'user');
-    // 2. Limpia los botones inmediatamente
-    get().setQuickReplies([]);
+  handleSendMessage: async (inputValue: string, payload?: any) => {
+    const messageToSend = payload ? JSON.stringify(payload) : inputValue;
+    
+    // Si no es un payload de botón y hay texto, añadirlo al chat
+    if (!payload && inputValue.trim() !== '') {
+        get().addMessage(inputValue, 'user');
+    }
+    
+    set({ isAwaitingButtonInput: false });
+    // Borra las opciones de botones de mensajes anteriores para que no se muestren de nuevo
+    set(state => ({
+        messages: state.messages.map(m => ({ ...m, replyOptions: undefined }))
+    }));
 
     try {
       const isAuthenticated = useAuthStore.getState().currentUser;
-      if (!isAuthenticated) {
-        throw new Error("User is not authenticated.");
-      }
+      if (!isAuthenticated) throw new Error("User is not authenticated.");
+      
+      const data: ChatResponse | null = await sendMessage(messageToSend);
 
-      const data = await sendMessage(inputValue);
+      if (data && data.response) {
+        // Creamos el mensaje con sus opciones
+        const agentMessage: Message = {
+            text: data.response,
+            sender: 'agent',
+            timestamp: Date.now(),
+            replyOptions: data.reply_options
+        };
+        // Lo añadimos al estado
+        set(state => ({ messages: [...state.messages, agentMessage] }));
 
-
-      // --- LOG DE DEPURACIÓN ---
-      // Imprimimos en la consola del navegador la data cruda que llega de la API.
-      console.log('DEBUG: Datos recibidos de la API:', data);
-
-      if (data) {
-        // 3. Añade la respuesta del agente
-        get().addMessage(data.response, 'agent');
-        // 4. Establece los nuevos botones que vienen en la respuesta (si los hay)
-        if (data.quick_replies) {
-          get().setQuickReplies(data.quick_replies);
+        if (data.reply_options) {
+          set({ isAwaitingButtonInput: true });
         }
       }
-
     } catch (error: any) {
       console.error("Failed to send message:", error);
       const errorMessage = error.message || "I'm having trouble connecting. Please try again.";
       get().addMessage(errorMessage, 'agent');
     }
   },
-  
+
   resetMessages: () => {
     set(initialState);
   },
