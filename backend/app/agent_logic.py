@@ -261,7 +261,7 @@ async def _handle_onboarding_chore_modification(db: Session, user: models.User, 
 
 async def _handle_onboarding_members_description(db: Session, user: models.User, message: str) -> schemas.ChatResponse:
     normalized_message = normalize_text(message)
-    if any(keyword in normalized_message for keyword in ["solo yo", "yo solo", "nadie mas", "solamente yo"]):
+    if any(keyword in normalized_message for keyword in ["solo yo", "yo solo", "nadie mas", "solamente yo", "vivo solo"]):
         crud.update_user_onboarding_step(db, user_id=user.id, step="completed")
         crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
         return schemas.ChatResponse(response="¡Entendido! Ya está todo listo para empezar. ¿Qué te gustaría hacer primero?")

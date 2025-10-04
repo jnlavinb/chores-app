@@ -38,7 +38,6 @@ def authenticated_client(db_session: Session):
     )
     user = crud.create_user(db=db_session, user=test_user_create)
     
-    # CORRECCIÓN CLAVE: Forzamos que el usuario de prueba ya haya completado el onboarding.
     user.onboarding_step = "completed"
     family = crud.get_family(db_session, user.family_id)
     family.description = "A complete test home"
@@ -52,9 +51,7 @@ def authenticated_client(db_session: Session):
     app.dependency_overrides[get_current_user] = override_get_current_user_for_test
     
     client = TestClient(app)
-    client.post("/token", data={"username": user.email, "password": "pw"})
-    client.user = user
     
-    yield client
+    client.user = user 
     
-    app.dependency_overrides.clear()
+    return client
