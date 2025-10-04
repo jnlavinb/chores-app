@@ -1,3 +1,4 @@
+# backend/app/conversation_states.py
 from enum import Enum
 
 class ConversationState(str, Enum):

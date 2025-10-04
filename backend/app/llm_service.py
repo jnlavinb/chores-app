@@ -26,7 +26,7 @@ async def suggest_chores_from_description(description: str) -> List[str]:
     try:
         response = await client.messages.create(
             model="claude-3-haiku-20240307",
-            max_tokens=500,
+            max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
         )
         content = response.content[0].text
@@ -40,30 +40,37 @@ async def suggest_chores_from_description(description: str) -> List[str]:
         return ["Limpiar la cocina", "Sacar la basura", "Pasar la aspiradora", "Hacer la colada", "Limpiar los baños"]
 
 async def extract_family_members_from_description(description: str) -> List[str]:
+    """Extrae nombres de miembros de la familia de una descripción."""
+    
     prompt = f"""
-    El usuario ha descrito su familia con la siguiente frase: "{description}".
-    Extrae únicamente los nombres propios de las personas mencionadas.
-    Devuelve la respuesta como un objeto JSON con una única clave "members" que contenga un array de strings con los nombres.
-    Si el usuario se incluye a sí mismo como 'yo', 'mi', pero no da su nombre, no lo incluyas.
-    Si no se mencionan nombres (ej. "vivo solo"), devuelve un JSON con un array vacío.
-    Ejemplo de respuesta para "Somos Ana, Leo y yo, Juan": {{"members": ["Ana", "Leo", "Juan"]}}
-    Ejemplo de respuesta para "Vivo solo": {{"members": []}}
+    Tu tarea es extraer los nombres de las personas de la siguiente descripción de una familia. Ignora pronombres como 'yo', 'nosotros', 'mi esposa'. Devuelve solo los nombres propios.
+
+    Aquí tienes algunos ejemplos:
+    - Descripción: "Vivimos mi esposa Ana, mi hijo Leo y yo." -> Salida: Ana, Leo
+    - Descripción: "Somos Juan, María y nuestros dos perros." -> Salida: Juan, María
+    - Descripción: "De momento solo estoy yo y mi pareja, Carlos." -> Salida: Carlos
+    - Descripción: "En casa estamos Clara y yo." -> Salida: Clara
+
+    Ahora, procesa la siguiente descripción:
+    "{description}"
+
+    Devuelve SOLAMENTE la lista de nombres separados por comas. Si no encuentras nombres, no devuelvas nada.
     """
-    try:
-        response = await client.messages.create(
-            model="claude-3-haiku-20240307",
-            max_tokens=300,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        content = response.content[0].text
-        json_match = re.search(r'\{.*\}', content, re.DOTALL)
-        if json_match:
-            data = json.loads(json_match.group(0))
-            return data.get("members", [])
+    
+    response = await client.messages.create(
+        model="claude-3-haiku-20240307",
+        max_tokens=256,
+        messages=[
+            {"role": "user", "content": prompt}
+        ]
+    )
+    
+    names_str = response.content[0].text
+    if not names_str:
         return []
-    except (json.JSONDecodeError, IndexError, KeyError, anthropic.APIError) as e:
-        print(f"Error en LLM (extract_family_members): {e}")
-        return []
+    
+    names = [name.strip().title() for name in names_str.split(',') if name.strip()]
+    return names
 
 async def get_raw_text_response(prompt: str) -> str:
     """
@@ -197,24 +204,33 @@ Si el mensaje contiene palabras como "añade", "crea", "agrega", "recuérdame", 
         return None
 
 async def modify_chore_list(instruction: str, current_chores: List[str]) -> List[str]:
-    """Modifica una lista de tareas basada en instrucciones de texto libre."""
-    prompt = f"""
-    Dada la siguiente lista de tareas en formato JSON:
-    {json.dumps({"chores": current_chores})}
+    """Modifica una lista de tareas basada en la instrucción del usuario."""
+    
+    current_chores_str = "\n".join([f"- {c}" for c in current_chores])
+    
+    # --- PROMPT REFORZADO ---
+    system_prompt = "Eres un asistente que solo modifica listas de tareas. Tu única función es tomar una lista existente y una instrucción, y devolver la lista modificada. No alteres nada que no se te pida explícitamente."
+    user_prompt = f"""
+    Mi lista de tareas actual es:
+    {current_chores_str}
 
-    Modifica esta lista según la siguiente instrucción:
-    "{instruction}"
+    Por favor, aplica esta instrucción: "{instruction}"
 
-    Devuelve la lista final de tareas como un objeto JSON con una única clave "chores".
-    Ejemplo de instrucción: "quita sacar la basura y añade limpiar ventanas"
-    Ejemplo de respuesta: {{"chores": ["Limpiar la cocina", "Limpiar ventanas", ...]}}
+    Reglas importantes:
+    1.  Mantén todas las tareas que no se mencionan en la instrucción.
+    2.  Solo añade o quita lo que se pide.
+    3.  Devuelve únicamente la lista final, cada tarea en una línea nueva con un guion. No añadas introducciones ni despedidas.
     """
-    try:
-        response_text = await get_raw_text_response(prompt)
-        json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
-        if json_match:
-            data = json.loads(json_match.group(0))
-            return data.get("chores", current_chores)
-        return current_chores
-    except (json.JSONDecodeError, IndexError):
-        return current_chores
+    
+    response = await client.messages.create(
+        model="claude-3-haiku-20240307",
+        max_tokens=1024,
+        system=system_prompt,
+        messages=[
+            {"role": "user", "content": user_prompt}
+        ]
+    )
+    
+    modified_list_str = response.content[0].text
+    modified_chores = [line.strip().lstrip('- ').capitalize() for line in modified_list_str.split('\n') if line.strip().lstrip('- ')]
+    return modified_chores
