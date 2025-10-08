@@ -8,8 +8,8 @@ import ErrorToast from "./components/ErrorToast";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Chore App",
-  description: "Manage your household chores",
+  title: "Chores App",
+  description: "Gestiona las tareas de tu hogar de forma inteligente.",
 };
 
 export default function RootLayout({
@@ -19,12 +19,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full">
-      {/* The body is now a flex container that takes up the full screen height */}
+      {/* Se mantiene tu estructura de layout y se añade la clase de la fuente */}
       <body className={`${inter.className} flex flex-col h-screen`}>
-        {/* The main content area will now grow to fill all available space */}
         <main className="flex-grow">
           {children}
         </main>
+        {/* Se mantiene tu componente ErrorToast */}
         <ErrorToast />
       </body>
     </html>
