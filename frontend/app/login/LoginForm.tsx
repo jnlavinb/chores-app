@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { login } from '../services/api';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export default function LoginForm() {
   const [email, setEmail] = useState('');
@@ -68,25 +70,25 @@ export default function LoginForm() {
             <form className="space-y-4" onSubmit={handleSubmit}>
               <div>
                 <label htmlFor="email" className="block text-sm font-medium text-gray-700">E-mail</label>
-                <input
+                <Input
                   type="email"
                   id="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 focus:border-yellow-500"
-                  placeholder="john.doe@example.com"
+                  required
+                  placeholder="tu@email.com"
                 />
               </div>
 
               <div>
                 <label htmlFor="password" className="block text-sm font-medium text-gray-700">Password</label>
-                <input
+                <Input
                   type="password"
                   id="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 focus:border-yellow-500"
-                  placeholder="******"
+                  required
+                  placeholder="********"
                 />
               </div>
               
@@ -94,13 +96,9 @@ export default function LoginForm() {
                 {error && <p className="text-sm text-red-500">{error}</p>}
               </div>
 
-              <button
-                type="submit"
-                className="w-full bg-gray-800 text-white font-bold py-3 px-4 rounded-lg hover:bg-gray-900 transition-colors disabled:bg-gray-400"
-                disabled={isLoading}
-              >
-                {isLoading ? 'Logging In...' : 'Login'}
-              </button>
+              <Button type="submit" className="w-full">
+                Login
+              </Button>
             </form>
           </div>
           

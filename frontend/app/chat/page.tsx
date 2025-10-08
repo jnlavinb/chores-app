@@ -8,6 +8,8 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useMessageStore } from '../store/useMessageStore';
 import { sendMessage } from '../services/api';
 import type { ReplyOption } from '../services/api';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 interface ReplyOptionsComponentProps {
   options: ReplyOption;
@@ -139,12 +141,7 @@ export default function ChatPage() {
         <Link href="/" className="text-xl font-bold">LOGO</Link>
         <div className="flex items-center gap-4">
           <span className="font-medium">¡Hola, {currentUser.name}!</span>
-          <button 
-            onClick={() => handleLogout(router)}
-            className="flex items-center gap-2 px-4 py-2 rounded-md hover:bg-yellow-500 transition-colors"
-          >
-            <span>Salir</span>
-          </button>
+<Button onClick={() => handleLogout(router)} variant="outline" size="sm">Logout</Button>
         </div>
       </header>
       
@@ -172,23 +169,24 @@ export default function ChatPage() {
       </main>
 
       <footer className="p-4 bg-white border-t border-gray-200">
-        <form className="flex gap-4" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            className="flex-grow px-4 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 disabled:bg-gray-100"
-            placeholder={isAwaitingButtonInput ? "Por favor, usa los botones de arriba" : "Escribe tu mensaje..."}
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            disabled={isAwaitingButtonInput}
-          />
-          <button
-            type="submit"
-            className="bg-gray-800 text-white font-bold px-6 py-2 rounded-full hover:bg-gray-900 transition-colors disabled:bg-gray-400"
-            disabled={isAwaitingButtonInput}
-          >
-            Enviar
-          </button>
-        </form>
+          <form className="flex gap-4" onSubmit={handleSubmit}>
+              <Input
+                  type="text"
+                  className="flex-grow disabled:bg-gray-100"
+                  placeholder={isAwaitingButtonInput ? "Por favor, usa los botones de arriba" : "Escribe tu mensaje..."}
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  disabled={isAwaitingButtonInput}
+                  onKeyPress={(e) => e.key === 'Enter' && !isAwaitingButtonInput && handleSubmit(e as any)}
+              />
+              <Button
+                  type="submit"
+                  className="font-bold"
+                  disabled={isAwaitingButtonInput}
+              >
+                  Enviar
+              </Button>
+          </form>
       </footer>
     </div>
   );

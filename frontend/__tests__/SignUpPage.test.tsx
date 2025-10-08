@@ -27,7 +27,7 @@ describe('SignupPage', () => {
     expect(screen.getByLabelText(/Name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/E-mail/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Password/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Sign Up/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Account/i })).toBeInTheDocument();
   });
 
   it('llama a la API y redirige con el parámetro correcto en un registro exitoso', async () => {
@@ -42,7 +42,7 @@ describe('SignupPage', () => {
     fireEvent.change(screen.getByLabelText(/E-mail/i), { target: { value: 'test@example.com' } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'password123' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Sign Up/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     // Verificamos que la API fue llamada
     await waitFor(() => {

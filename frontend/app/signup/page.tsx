@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export default function SignupPage() {
   const [name, setName] = useState('');
@@ -77,10 +79,9 @@ export default function SignupPage() {
             </h1>
             
             <form className="space-y-4" onSubmit={handleSubmit}>
-              {/* Name, Email, Password inputs... (sin cambios) */}
               <div>
                 <label htmlFor="name" className="block text-sm font-medium text-gray-700">Name</label>
-                <input
+                <Input
                   type="text"
                   id="name"
                   value={name}
@@ -92,7 +93,7 @@ export default function SignupPage() {
 
               <div>
                 <label htmlFor="email" className="block text-sm font-medium text-gray-700">E-mail</label>
-                <input
+                <Input
                   type="email"
                   id="email"
                   value={email}
@@ -104,7 +105,7 @@ export default function SignupPage() {
 
               <div>
                 <label htmlFor="password" className="block text-sm font-medium text-gray-700">Password</label>
-                <input
+                <Input
                   type="password"
                   id="password"
                   value={password}
@@ -118,13 +119,9 @@ export default function SignupPage() {
                 {error && <p className="text-sm text-red-500">{error}</p>}
               </div>
 
-              <button
-                type="submit"
-                className="w-full bg-gray-800 text-white font-bold py-3 px-4 rounded-lg hover:bg-gray-900 transition-colors disabled:bg-gray-400"
-                disabled={isLoading}
-              >
-                {isLoading ? 'Creating Account...' : 'Sign Up'}
-              </button>
+              <Button type="submit" className="w-full">
+                Create Account
+              </Button>
             </form>
           </div>
           

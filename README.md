@@ -47,6 +47,19 @@ graph TD
 ```
 ---
 
+## 🎨 Sistema de Diseño y Flujo de Trabajo
+
+Este proyecto utiliza **Tailwind CSS** para los estilos y **Shadcn/ui** como nuestra librería de componentes base. Esto nos permite construir una interfaz de usuario consistente y de alta calidad de manera eficiente.
+
+### Flujo de Trabajo (Diseño a Código)
+
+Para mantener la agilidad durante el desarrollo del MVP, seguimos un enfoque **"directo al código" (code-first)**.
+
+1.  **Construcción Directa**: En lugar de crear mockups de alta fidelidad en herramientas como Figma, construimos nuevas interfaces y características directamente en el código utilizando los componentes pre-existentes de `shadcn/ui` y los nuestros personalizados que se encuentran en `frontend/app/components/ui/`.
+2.  **Revisión en el Navegador**: El refinamiento visual y de UX se realiza directamente en el navegador durante el desarrollo y las revisiones de Pull Requests.
+
+Este enfoque nos permite iterar rápidamente, asegurando que la funcionalidad y la experiencia de usuario evolucionen juntas.
+
 ## 🖥️ Getting Started (Local Development)
 
 Follow these steps to set up the complete development environment on your local machine.
