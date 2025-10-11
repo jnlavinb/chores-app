@@ -85,6 +85,18 @@ def read_users_me(current_user: models.User = Depends(get_current_user)):
 def get_today_briefing(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return crud.get_chores_for_user_today(db=db, user_id=current_user.id)
 
+@app.get("/users/me/tasks/today", response_model=List[schemas.Chore])
+def get_my_tasks_today(
+    db: Session = Depends(get_db), 
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Obtiene todas las tareas del usuario autenticado para el día actual.
+    Incluye tareas únicas y recurrentes, tanto pendientes como completadas.
+    Diseñado para la vista de Dashboard.
+    """
+    return crud.get_user_tasks_for_today(db=db, user_id=current_user.id)
+
 @app.get("/chores/", response_model=List[schemas.Chore])
 def read_chores_for_family(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return crud.get_chores_by_family(db=db, family_id=current_user.family_id)

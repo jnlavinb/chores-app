@@ -44,6 +44,24 @@ def create_user(db: Session, user: schemas.UserCreate):
     db.refresh(db_user)
     return db_user
 
+def create_user_in_family(db: Session, user: schemas.UserCreate, family_id: int):
+    """Crea un nuevo usuario dentro de una familia existente."""
+    if get_user_by_email(db, user.email):
+        return None  # El email ya existe
+    hashed_password = pwd_context.hash(user.password)
+    db_user = models.User(
+        name=user.name,
+        email=user.email,
+        hashed_password=hashed_password,
+        family_id=family_id,
+        status="active",
+        onboarding_step="completed" # Los usuarios invitados ya completaron el onboarding
+    )
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
 def update_user_onboarding_step(db: Session, user_id: int, step: str) -> models.User:
     db_user = db.query(models.User).filter(models.User.id == user_id).first()
     if db_user:
@@ -248,3 +266,48 @@ def create_chore_instances_for_week(db: Session, family_id: int, description: st
                 db.add(new_chore_instance)
     
     db.commit()
+
+def get_user_tasks_for_today(db: Session, user_id: int) -> List[models.Chore]:
+    """
+    Obtiene todas las tareas del usuario para el día actual, incluyendo:
+    - Tareas únicas con due_date == today (pendientes y completadas)
+    - Tareas recurrentes que tocan hoy según recurrence_days (pendientes y completadas)
+    
+    Ordena por status (pending primero) y luego por created_at DESC.
+    """
+    today = date.today()
+    today_weekday = today.weekday()
+    
+    # 1. Obtener tareas únicas con due_date == today
+    unique_tasks = db.query(models.Chore).filter(
+        models.Chore.assignee_id == user_id,
+        models.Chore.due_date == today,
+        models.Chore.is_recurrent == False
+    ).all()
+    
+    # 2. Obtener tareas recurrentes del usuario que tocan hoy
+    recurrent_tasks = db.query(models.Chore).filter(
+        models.Chore.assignee_id == user_id,
+        models.Chore.is_recurrent == True
+    ).all()
+    
+    # 3. Filtrar tareas recurrentes que corresponden al día de hoy
+    recurrent_tasks_today = [
+        task for task in recurrent_tasks 
+        if task.recurrence_days and today_weekday in task.recurrence_days
+    ]
+    
+    # 4. Combinar ambas listas
+    all_tasks = unique_tasks + recurrent_tasks_today
+    
+    # 5. Ordenar: primero pendientes, luego completadas; 
+    #    dentro de cada grupo por created_at DESC (más recientes primero)
+    sorted_tasks = sorted(
+        all_tasks,
+        key=lambda task: (
+            0 if task.status == "pending" else 1,  # pending=0 va primero, completed=1 va después
+            -task.created_at.timestamp() if task.created_at else 0  # Negativo para DESC (más recientes primero)
+        )
+    )
+    
+    return sorted_tasks
