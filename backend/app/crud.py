@@ -143,7 +143,6 @@ def get_chores_for_user_today(db: Session, user_id: int):
     return db.query(models.Chore).filter(
         models.Chore.assignee_id == user_id,
         models.Chore.due_date == today,
-        models.Chore.status == "pending"
     ).all()
 
 def get_chore(db: Session, chore_id: int):
