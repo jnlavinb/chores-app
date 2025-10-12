@@ -3,6 +3,7 @@
 import { useErrorStore } from '../store/useErrorStore';
 import { User } from '../models/family';
 import { Chore } from '@/app/models/chore';
+import { Task } from '@/types/task';
 
 // --- [CREACIÓN] Tipos de datos para la API de Chat ---
 export interface ReplyOption {
@@ -134,6 +135,17 @@ export const logout = async (): Promise<boolean> => {
     } catch (error) {
         useErrorStore.getState().setError("Could not log out. Please check your connection.");
         return false;
+    }
+};
+
+export const getTodayTasks = async (): Promise<Task[] | null> => {
+    try {
+        const response = await fetch(`${API_URL}/users/me/today-briefing`, getFetchOptions('GET'));
+        if (!response.ok) return handleApiError(response, "Failed to fetch today's tasks");
+        return response.json();
+    } catch (error) {
+        useErrorStore.getState().setError("Could not get today's tasks. Please check your connection.");
+        return null;
     }
 };
 
