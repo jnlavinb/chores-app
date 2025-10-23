@@ -17,49 +17,51 @@ export default function LoginForm() {
   
   const router = useRouter();
   const searchParams = useSearchParams();
-  
-  // Obtener el parámetro 'signup' para mostrar mensaje de éxito
   const signupSuccess = searchParams.get('signup') === 'success';
-  
-  // Obtener el parámetro 'redirect' para redirigir después del login
-  // Por defecto redirige a /dashboard si no hay redirect especificado
-  const redirectTo = searchParams.get('redirect') || '/dashboard';
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError('');
-    
-    // Validación básica del frontend
+    setError(''); // Para errores de validación del formulario
     if (!email || !password) {
       setError('Both email and password are required.');
       return;
     }
-    
     setIsLoading(true);
 
-    // Preparar datos del formulario para el backend
     const formData = new URLSearchParams();
     formData.append('username', email);
     formData.append('password', password);
     
-    // Llamar a la función de login del servicio API
     const success = await login(formData);
 
     if (success) {
-      // Redirigir a la ruta original o al dashboard
-      router.push(redirectTo);
+      router.push('/chat');
     }
     
-    // Si login() devuelve false, el Toast ya mostró el error
-    // Solo necesitamos detener el estado de carga
+    // Si login() devuelve false, el Toast ya mostró el error.
+    // Solo necesitamos detener el estado de carga.
     setIsLoading(false);
   };
 
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
-      <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
-        <Link href="/" className="text-xl font-bold">LOGO</Link>
-        <Link href="/" className="p-2 rounded-full hover:bg-yellow-500 transition-colors">
+      <header 
+        className="flex items-center justify-between p-4 h-16"
+        style={{ backgroundColor: 'hsl(209, 79%, 22%)' }}
+      >
+        <Link 
+          href="/" 
+          className="text-xl font-bold"
+          style={{ color: 'white' }}
+        >
+          LOGO
+        </Link>
+        <Link 
+          href="/" 
+          className="p-2 rounded-full hover:opacity-80 transition-opacity"
+          style={{ color: 'white' }}
+          aria-label="Back to home"
+        >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
@@ -89,7 +91,6 @@ export default function LoginForm() {
                   onChange={(e) => setEmail(e.target.value)}
                   required
                   placeholder="tu@email.com"
-                  disabled={isLoading}
                 />
               </div>
 
@@ -102,7 +103,6 @@ export default function LoginForm() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   placeholder="********"
-                  disabled={isLoading}
                 />
               </div>
               
@@ -111,18 +111,9 @@ export default function LoginForm() {
               </div>
 
               <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading ? 'Logging in...' : 'Login'}
+                {isLoading ? 'Loading...' : 'Login'}
               </Button>
             </form>
-
-            <div className="mt-4 text-center">
-              <p className="text-sm text-gray-600">
-                Don&apos;t have an account?{' '}
-                <Link href="/signup" className="text-primary hover:underline font-medium">
-                  Sign up
-                </Link>
-              </p>
-            </div>
           </div>
           
           <div className="hidden md:flex items-center justify-center bg-gray-50 p-8">

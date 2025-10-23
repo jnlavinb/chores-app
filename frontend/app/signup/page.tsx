@@ -1,3 +1,4 @@
+// frontend/app/signup/page.tsx
 "use client";
 
 import { useState } from 'react';
@@ -11,7 +12,7 @@ export default function SignupPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false); // Para deshabilitar el botón mientras se envía
+  const [isLoading, setIsLoading] = useState(false);
   
   const router = useRouter();
 
@@ -24,7 +25,6 @@ export default function SignupPage() {
       setError('All fields are required.');
       return;
     }
-    // ... (puedes añadir más validaciones como la del formato de email o longitud de la contraseña)
 
     setIsLoading(true);
 
@@ -60,9 +60,23 @@ export default function SignupPage() {
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
       {/* Header */}
-      <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
-        <Link href="/" className="text-xl font-bold">LOGO</Link>
-        <Link href="/" className="p-2 rounded-full hover:bg-yellow-500 transition-colors">
+      <header 
+        className="flex items-center justify-between p-4 h-16"
+        style={{ backgroundColor: 'hsl(209, 79%, 22%)' }}
+      >
+        <Link 
+          href="/" 
+          className="text-xl font-bold"
+          style={{ color: 'white' }}
+        >
+          LOGO
+        </Link>
+        <Link 
+          href="/" 
+          className="p-2 rounded-full hover:opacity-80 transition-opacity"
+          style={{ color: 'white' }}
+          aria-label="Back to home"
+        >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
@@ -86,7 +100,7 @@ export default function SignupPage() {
                   id="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 focus:border-yellow-500"
+                  className="mt-1"
                   placeholder="John Doe"
                 />
               </div>
@@ -98,7 +112,7 @@ export default function SignupPage() {
                   id="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 focus:border-yellow-500"
+                  className="mt-1"
                   placeholder="john.doe@example.com"
                 />
               </div>
@@ -110,7 +124,7 @@ export default function SignupPage() {
                   id="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-yellow-500 focus:border-yellow-500"
+                  className="mt-1"
                   placeholder="At least 8 characters"
                 />
               </div>
@@ -119,13 +133,13 @@ export default function SignupPage() {
                 {error && <p className="text-sm text-red-500">{error}</p>}
               </div>
 
-              <Button type="submit" className="w-full">
-                Create Account
+              <Button type="submit" className="w-full" disabled={isLoading}>
+                {isLoading ? 'Creating Account...' : 'Create Account'}
               </Button>
             </form>
           </div>
           
-          {/* Image Placeholder Column (sin cambios) */}
+          {/* Image Placeholder Column */}
           <div className="hidden md:flex items-center justify-center bg-gray-50 p-8">
             <div className="w-full h-full bg-gray-200 flex items-center justify-center rounded-lg">
                 <svg className="w-16 h-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>

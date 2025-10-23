@@ -32,13 +32,15 @@ const ReplyOptionsComponent: React.FC<ReplyOptionsComponentProps> = ({ options, 
     return (
       <div className="flex flex-wrap gap-2 justify-start mt-2">
         {options.payload.options.map((opt) => (
-          <button
+          <Button
             key={opt.value}
             onClick={() => onOptionClick(opt.label, opt.value)}
-            className="px-4 py-2 bg-gray-700 text-white rounded-lg hover:bg-gray-600 transition-colors text-sm"
+            variant="secondary"
+            size="sm"
+            className="text-sm"
           >
             {opt.label}
-          </button>
+          </Button>
         ))}
       </div>
     );
@@ -50,26 +52,25 @@ const ReplyOptionsComponent: React.FC<ReplyOptionsComponentProps> = ({ options, 
         <p className="font-semibold text-gray-700 text-sm mb-2">{options.label}</p>
         <div className="flex flex-wrap gap-2">
           {options.payload.options.map((opt) => (
-            <button
+            <Button
               key={opt.value}
               onClick={() => handleToggle(opt.value)}
-              className={`px-3 py-1.5 rounded-full transition-colors text-sm ${
-                selected.has(opt.value)
-                  ? 'bg-yellow-400 text-gray-800 font-bold ring-2 ring-yellow-500'
-                  : 'bg-white text-gray-700 hover:bg-gray-100 border'
-              }`}
+              variant={selected.has(opt.value) ? "default" : "outline"}
+              size="sm"
+              className="text-sm"
             >
               {opt.label}
-            </button>
+            </Button>
           ))}
         </div>
-        <button
+        <Button
           onClick={() => onMultiSelectSubmit({ selected_days: Array.from(selected) })}
           disabled={selected.size === 0}
-          className="mt-3 px-5 py-2 bg-gray-800 text-white font-bold rounded-lg hover:bg-gray-900 disabled:bg-gray-400 transition-colors text-sm"
+          className="mt-3"
+          size="sm"
         >
           Confirmar Días
-        </button>
+        </Button>
       </div>
     );
   }
@@ -81,7 +82,7 @@ export default function ChatPage() {
   const router = useRouter();
   const [inputValue, setInputValue] = useState('');
   
-  const { currentUser, isLoading, initializeSession, handleLogout } = useAuthStore();
+  const { currentUser, isLoading, initializeSession } = useAuthStore();
   const { messages, handleSendMessage, initializeMessages, isAwaitingButtonInput, addMessage } = useMessageStore();
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -123,7 +124,6 @@ export default function ChatPage() {
     }).join(', ');
     
     addMessage(`Días seleccionados: ${dayLabels || 'Ninguno'}`, 'user');
-    // Enviamos el payload como un string JSON
     handleSendMessage(JSON.stringify(payload));
   }
 
