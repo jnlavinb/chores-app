@@ -2,6 +2,9 @@
 "use client";
 
 import { useErrorStore } from '../store/useErrorStore';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { AlertCircle, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export default function ErrorToast() {
   const { error, clearError } = useErrorStore();
@@ -11,18 +14,24 @@ export default function ErrorToast() {
   }
 
   return (
-    <div 
-      className="fixed bottom-5 right-5 bg-red-600 text-white py-3 px-5 rounded-lg shadow-lg flex items-center gap-4 z-50 animate-fade-in-up"
-      role="alert"
+    <Alert 
+      variant="destructive" 
+      className="fixed bottom-5 right-5 max-w-md z-50 animate-fade-in-up shadow-lg"
     >
-      <span>{error}</span>
-      <button
-        onClick={clearError}
-        className="text-xl font-bold hover:text-red-200 transition-colors"
-        aria-label="Close error message"
-      >
-        &times;
-      </button>
-    </div>
+      <AlertCircle className="h-4 w-4" />
+      <AlertTitle>Error</AlertTitle>
+      <AlertDescription className="flex items-center justify-between gap-4">
+        <span>{error}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={clearError}
+          className="h-6 w-6 p-0 hover:bg-destructive-foreground/10"
+          aria-label="Close error message"
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
