@@ -1,9 +1,9 @@
 // app/layout.tsx
-
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import ErrorToast from "./components/ErrorToast";
+import ConditionalHeader from "./components/ConditionalHeader";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -19,12 +19,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full">
-      {/* Se mantiene tu estructura de layout y se añade la clase de la fuente */}
       <body className={`${inter.className} flex flex-col h-screen`}>
-        <main className="flex-grow">
+        {/* Header condicional basado en ruta */}
+        <ConditionalHeader />
+        
+        {/* Contenido principal */}
+        <main className="flex-grow overflow-auto">
           {children}
         </main>
-        {/* Se mantiene tu componente ErrorToast */}
+        
+        {/* Toast de errores global */}
         <ErrorToast />
       </body>
     </html>

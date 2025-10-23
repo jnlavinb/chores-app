@@ -54,7 +54,7 @@ export default function DashboardPage() {
   // Estado de carga
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50">
+      <div className="flex flex-col items-center justify-center h-full bg-gray-50">
         <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
         <p className="text-gray-600 text-lg">Loading your tasks...</p>
       </div>
@@ -64,7 +64,7 @@ export default function DashboardPage() {
   // Estado de error
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
+      <div className="flex flex-col items-center justify-center h-full bg-gray-50 p-4">
         <Alert variant="destructive" className="max-w-md">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Error</AlertTitle>
@@ -76,7 +76,7 @@ export default function DashboardPage() {
 
   // Contenido principal
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="h-full bg-gray-50 overflow-auto">
       <div className="max-w-4xl mx-auto px-4 py-8">
         <header className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">

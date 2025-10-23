@@ -3,7 +3,6 @@
 
 import { useEffect, useState, useRef, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { useAuthStore } from '../store/useAuthStore';
 import { useMessageStore } from '../store/useMessageStore';
 import { sendMessage } from '../services/api';
@@ -127,6 +126,7 @@ export default function ChatPage() {
     // Enviamos el payload como un string JSON
     handleSendMessage(JSON.stringify(payload));
   }
+
   if (isLoading) {
     return <div className="flex items-center justify-center h-screen">Cargando...</div>;
   }
@@ -136,15 +136,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-white">
-      <header className="flex items-center justify-between p-4 bg-yellow-400 text-gray-800">
-        <Link href="/" className="text-xl font-bold">LOGO</Link>
-        <div className="flex items-center gap-4">
-          <span className="font-medium">¡Hola, {currentUser.name}!</span>
-<Button onClick={() => handleLogout(router)} variant="outline" size="sm">Logout</Button>
-        </div>
-      </header>
-      
+    <div className="flex flex-col h-full bg-white">      
       <main className="flex-grow p-6 overflow-y-auto">
         <div className="flex flex-col gap-4">
           {messages.map((msg, index) => (
