@@ -54,6 +54,7 @@ describe('ChatPage', () => {
       handleSendMessage: handleSendMessageMock,
       initializeMessages: jest.fn(),
       resetMessages: jest.fn(),
+      addMessage: jest.fn(),
     });
 
     render(<ChatPage />);
@@ -76,12 +77,14 @@ describe('ChatPage', () => {
       handleSendMessage: handleSendMessageMock,
       initializeMessages: jest.fn(),
       resetMessages: jest.fn(),
+      addMessage: jest.fn(),
     });
     
     render(<ChatPage />);
 
     // Assert: Verificar que todos los elementos esperados están en pantalla
-    expect(screen.getByText(`¡Hola, ${mockUser.name}!`)).toBeInTheDocument();
+    // NOTA: Ya no verificamos el header "¡Hola, Test User!" porque fue eliminado en HT-52
+    // El header ahora viene del AppHeader compartido
     expect(screen.getByText('Hola Agente')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Escribe tu mensaje...')).toBeEnabled();
   });
@@ -100,6 +103,7 @@ describe('ChatPage', () => {
       handleSendMessage: handleSendMessageMock,
       initializeMessages: jest.fn(),
       resetMessages: jest.fn(),
+      addMessage: jest.fn(),
     });
     
     render(<ChatPage />);
