@@ -17,29 +17,41 @@ export default function LoginForm() {
   
   const router = useRouter();
   const searchParams = useSearchParams();
+  
+  // Obtener el parámetro 'signup' para mostrar mensaje de éxito
   const signupSuccess = searchParams.get('signup') === 'success';
+  
+  // Obtener el parámetro 'redirect' para redirigir después del login
+  // Por defecto redirige a /dashboard si no hay redirect especificado
+  const redirectTo = searchParams.get('redirect') || '/dashboard';
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError(''); // Para errores de validación del formulario
+    setError('');
+    
+    // Validación básica del frontend
     if (!email || !password) {
       setError('Both email and password are required.');
       return;
     }
+    
     setIsLoading(true);
 
+    // Preparar datos del formulario para el backend
     const formData = new URLSearchParams();
     formData.append('username', email);
     formData.append('password', password);
     
+    // Llamar a la función de login del servicio API
     const success = await login(formData);
 
     if (success) {
-      router.push('/chat');
+      // Redirigir a la ruta original o al dashboard
+      router.push(redirectTo);
     }
     
-    // Si login() devuelve false, el Toast ya mostró el error.
-    // Solo necesitamos detener el estado de carga.
+    // Si login() devuelve false, el Toast ya mostró el error
+    // Solo necesitamos detener el estado de carga
     setIsLoading(false);
   };
 
@@ -77,6 +89,7 @@ export default function LoginForm() {
                   onChange={(e) => setEmail(e.target.value)}
                   required
                   placeholder="tu@email.com"
+                  disabled={isLoading}
                 />
               </div>
 
@@ -89,6 +102,7 @@ export default function LoginForm() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   placeholder="********"
+                  disabled={isLoading}
                 />
               </div>
               
@@ -96,10 +110,19 @@ export default function LoginForm() {
                 {error && <p className="text-sm text-red-500">{error}</p>}
               </div>
 
-              <Button type="submit" className="w-full">
-                Login
+              <Button type="submit" className="w-full" disabled={isLoading}>
+                {isLoading ? 'Logging in...' : 'Login'}
               </Button>
             </form>
+
+            <div className="mt-4 text-center">
+              <p className="text-sm text-gray-600">
+                Don&apos;t have an account?{' '}
+                <Link href="/signup" className="text-primary hover:underline font-medium">
+                  Sign up
+                </Link>
+              </p>
+            </div>
           </div>
           
           <div className="hidden md:flex items-center justify-center bg-gray-50 p-8">

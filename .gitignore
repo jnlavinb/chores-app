@@ -26,4 +26,8 @@ yarn-error.log*
 **/venv
 **/.venv
 
+#IA context
 context.txt
+
+#testing
+coverage/
