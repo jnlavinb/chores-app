@@ -51,7 +51,10 @@ def authenticated_client(db_session: Session):
     app.dependency_overrides[get_current_user] = override_get_current_user_for_test
     
     client = TestClient(app)
-    
     client.user = user 
     
-    return client
+    try:
+        yield client
+    finally:
+        # Asegura que los overrides no se filtren a otras pruebas
+        app.dependency_overrides = {}

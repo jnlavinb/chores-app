@@ -21,12 +21,30 @@ def normalize_text(text: str) -> str:
     return ''.join(c for c in unicodedata.normalize('NFD', text) if unicodedata.category(c) != 'Mn').lower()
 
 def get_remaining_week_days() -> list[Dict[str, Any]]:
-    today = date.today()
+    """
+    Obtiene los días disponibles para planificar.
+    
+    Lógica:
+    - Si es domingo en Chile: devuelve todos los días de la semana SIGUIENTE (lunes a domingo)
+    - Si es otro día (lunes-sábado): devuelve los días restantes de la semana ACTUAL (desde hoy)
+    """
+    from .date_utils import get_chile_date, is_sunday_in_chile
+    
+    today_chile = get_chile_date()
     days_of_week = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     remaining_days = []
-    for i in range(today.weekday(), 7):
+    
+    if is_sunday_in_chile():
+        # Domingo: planificar para la semana SIGUIENTE - mostrar todos los días (0-6)
+        for i in range(0, 7):
+            day_name = days_of_week[i]
+            remaining_days.append({"label": day_name, "value": str(i)})
+    else:
+        # Lunes-Sábado: planificar para la semana ACTUAL - mostrar días restantes desde hoy
+        for i in range(today_chile.weekday(), 7):
         day_name = days_of_week[i]
         remaining_days.append({"label": day_name, "value": str(i)})
+    
     return remaining_days
 
 def _is_admin(db: Session, user: models.User) -> bool:
@@ -41,6 +59,8 @@ def _present_next_planning_chore(db: Session, user: models.User) -> schemas.Chat
     planning_queue = context.get("planning_queue", [])
     
     if not planning_queue:
+        # 🆕 Marcar planificación como completada
+        crud.mark_planning_completed(db, user.id)
         crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
         return schemas.ChatResponse(response="¡Hemos terminado de configurar las tareas recurrentes para esta semana!")
 
@@ -70,7 +90,8 @@ def _present_next_planning_chore(db: Session, user: models.User) -> schemas.Chat
 
 
 async def _handle_planning_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
-    if "planificar semana" in normalize_text(message):
+    normalized = normalize_text(message)
+    if "planificar" in normalized or "planning" in normalized:
         if not _is_admin(db, user):
             return schemas.ChatResponse(response="Solo el administrador de la familia puede iniciar la planificación semanal.")
 
@@ -116,8 +137,11 @@ async def _handle_planning_day_selection(db: Session, user: models.User, message
         crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
         return schemas.ChatResponse(response=GENERIC_ERROR_REPLY)
 
+    # Crear las instancias de tareas para la semana
     if chore_description and day_indices:
         crud.create_chore_instances_for_week(db, user.family_id, chore_description, day_indices)
+        # Refrescar el usuario para asegurar que los cambios estén reflejados
+        db.refresh(user)
     
     planning_queue = context.get("planning_queue", [])
     if planning_queue:
@@ -404,6 +428,80 @@ async def _handle_add_chore_intent(db: Session, user: models.User, message: str)
         )
     return schemas.ChatResponse(response="No estoy seguro de cómo ayudarte con eso. Intenta pedirme que 'añada una tarea'.")
 
+async def _check_and_offer_weekly_planning(db: Session, user: models.User) -> Optional[schemas.ChatResponse]:
+    """
+    Verifica si debe ofrecer planificación semanal de forma proactiva.
+    
+    Esta función se llama ANTES de procesar cualquier mensaje del usuario.
+    Si se debe ofrecer planificación, retorna un ChatResponse con la oferta.
+    Si no, retorna None y el flujo continúa normal.
+    """
+    # Verificar si debe ofrecer (usando la función de CRUD)
+    if not crud.should_offer_planning(db, user):
+        return None
+    
+    # Registrar que se ofreció hoy
+    crud.mark_planning_offered(db, user.id)
+    
+    # Preparar el contexto para el estado
+    recurrent_chores = crud.get_recurrent_chore_templates(db, user.family_id)
+    chore_ids = [c.id for c in recurrent_chores]
+    context = {
+        "planning_queue": chore_ids,
+        "total_recurrent_chores": len(chore_ids),
+        "proactive_offer": True  # Flag para saber que fue oferta proactiva
+    }
+    
+    # Cambiar estado a WEEKLY_PLANNING_STARTED (pendiente de confirmación)
+    crud.update_user_conversation_state(
+        db, 
+        user.id, 
+        ConversationState.WEEKLY_PLANNING_STARTED, 
+        context
+    )
+    
+    # Refrescar el usuario para que los cambios se reflejen en memoria
+    db.refresh(user)
+    
+    return schemas.ChatResponse(
+        response="¡Hola! ¿Quieres que planifiquemos las tareas de la semana?",
+        reply_options=schemas.ReplyOption(
+            type="buttons",
+            label="Iniciar planificación",
+            payload={
+                "options": [
+                    {"label": "Sí, empecemos", "value": "yes"},
+                    {"label": "Ahora no", "value": "no"}
+                ]
+            }
+        )
+    )
+
+
+async def _handle_weekly_planning_started(db: Session, user: models.User, message: str) -> schemas.ChatResponse:
+    """
+    Maneja la respuesta del usuario cuando se le ofrece iniciar planificación.
+    """
+    context = user.conversation_context or {}
+    
+    if message == "yes":
+        # Usuario acepta: iniciar flujo de planificación
+        updated_user = crud.update_user_conversation_state(
+            db, 
+            user.id, 
+            ConversationState.PLANNING_AWAITING_CHORE_RECURRENCE_CONFIRMATION, 
+            context
+        )
+        return _present_next_planning_chore(db, updated_user)
+    
+    else:  # message == "no"
+        # Usuario rechaza: volver a IDLE
+        # La oferta se volverá a presentar mañana (gracias a should_offer_planning)
+        crud.update_user_conversation_state(db, user.id, ConversationState.IDLE, {})
+        return schemas.ChatResponse(
+            response="No hay problema. Te volveré a preguntar mañana. ¿En qué más puedo ayudarte?"
+        )
+
 # --- Enrutador de Intenciones (para estado IDLE) ---
 async def handle_idle_state(db: Session, user: models.User, message: str) -> schemas.ChatResponse:
     intent_handlers = [
@@ -424,6 +522,14 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> sch
 
 # --- Enrutador de Estados (Principal) ---
 async def handle_chat_message(db: Session, user: models.User, message: str) -> schemas.ChatResponse:
+    # Evitar oferta proactiva si el usuario explícitamente pide planificar
+    normalized_msg = normalize_text(message or "")
+    if user.conversation_state != ConversationState.WEEKLY_PLANNING_STARTED:
+        if not ("planificar" in normalized_msg or "planning" in normalized_msg):
+            proactive_offer = await _check_and_offer_weekly_planning(db, user)
+            if proactive_offer:
+                return proactive_offer
+    
     if user.onboarding_step != "completed" and (user.conversation_state == "IDLE" and not message):
         crud.update_user_conversation_state(db, user.id, state=ConversationState.ONBOARDING_AWAITING_HOME_DESCRIPTION)
         return schemas.ChatResponse(response=f"¡Bienvenido, {user.name}! Soy tu asistente para el hogar. Para empezar, ¿podrías describirme tu casa?")
@@ -433,6 +539,7 @@ async def handle_chat_message(db: Session, user: models.User, message: str) -> s
     
     state_handlers = {
         ConversationState.IDLE: handle_idle_state,
+        ConversationState.WEEKLY_PLANNING_STARTED: _handle_weekly_planning_started,  
         ConversationState.PLANNING_AWAITING_CHORE_RECURRENCE_CONFIRMATION: _handle_planning_recurrence_confirmation,
         ConversationState.PLANNING_AWAITING_DAY_SELECTION: _handle_planning_day_selection,
         ConversationState.AWAITING_POSTPONE_CONFIRMATION: _handle_postpone_confirmation,

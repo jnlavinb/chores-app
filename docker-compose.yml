@@ -21,6 +21,7 @@ services:
         - GID=${GID}
     # ports: - "8000:8000" # This line is removed
     volumes:
+      - ./frontend:/frontend
       - ./backend:/app
     environment:
       - DATABASE_URL=postgresql://user:password@db:5432/mydatabase

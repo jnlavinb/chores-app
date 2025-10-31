@@ -34,6 +34,11 @@ async def log_requests(request: Request, call_next):
 
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+# --- Lifespan Hooks ---
+@app.on_event("shutdown")
+def _clear_dependency_overrides_on_shutdown():
+    app.dependency_overrides = {}
+
 # --- Dependencias ---
 def get_db():
     db = SessionLocal()

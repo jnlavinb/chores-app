@@ -8,6 +8,10 @@ export interface User {
   family_id: number;
   onboarding_step: string; // e.g., 'description_pending', 'completed'
   created_at: string; // Using string for date/time for simplicity
+  
+  // 🆕 HU-43: Weekly Planning Fields
+  last_planning_offer_date?: string | null; // ISO date string or null
+  weekly_planning_completed: boolean;
 }
 
 // This interface matches the Family schema in the backend

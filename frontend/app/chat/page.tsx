@@ -9,6 +9,7 @@ import { sendMessage } from '../services/api';
 import type { ReplyOption } from '../services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CalendarClock } from 'lucide-react';
 
 interface ReplyOptionsComponentProps {
   options: ReplyOption;
@@ -108,6 +109,14 @@ export default function ChatPage() {
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (inputValue.trim() === '' || isAwaitingButtonInput) return;
+    
+    // 🆕 HU-43: Detectar comando /planificar
+    if (inputValue.trim().toLowerCase() === '/planificar') {
+      handleSendMessage('planificar tareas semanales');
+      setInputValue('');
+      return;
+    }
+    
     handleSendMessage(inputValue);
     setInputValue('');
   };
@@ -126,6 +135,9 @@ export default function ChatPage() {
     addMessage(`Días seleccionados: ${dayLabels || 'Ninguno'}`, 'user');
     handleSendMessage(JSON.stringify(payload));
   }
+
+  // 🆕 HU-43: Verificar si hay planificación pendiente
+  const hasPendingPlanning = currentUser && !currentUser.weekly_planning_completed;
 
   if (isLoading) {
     return <div className="flex items-center justify-center h-screen">Cargando...</div>;
@@ -161,6 +173,19 @@ export default function ChatPage() {
       </main>
 
       <footer className="p-4 bg-white border-t border-gray-200">
+          {/* 🆕 HU-43: Badge de Planificación Pendiente (Opción A) */}
+          {hasPendingPlanning && (
+            <div className="mb-3 flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg">
+              <CalendarClock className="h-4 w-4 text-[#0A3D62]" />
+              <span className="text-sm text-[#0A3D62] font-medium flex-1">
+                📅 Weekly planning pending
+              </span>
+              <span className="text-xs text-gray-600 bg-white px-2 py-1 rounded border border-gray-300">
+                Type <code className="font-mono font-semibold">/planificar</code> to start
+              </span>
+            </div>
+          )}
+
           <form className="flex gap-4" onSubmit={handleSubmit}>
               <Input
                   type="text"
