@@ -140,7 +140,7 @@ export const logout = async (): Promise<boolean> => {
 
 export const getTodayTasks = async (): Promise<Task[] | null> => {
     try {
-        const response = await fetch(`${API_URL}/users/me/today-briefing`, getFetchOptions('GET'));
+        const response = await fetch(`${API_URL}/users/me/tasks/today`, getFetchOptions('GET'));
         if (!response.ok) return handleApiError(response, "Failed to fetch today's tasks");
         return response.json();
     } catch (error) {

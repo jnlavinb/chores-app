@@ -3,12 +3,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { getCurrentUser, getTodayTasks } from '../services/api';
 import { Task } from '@/types/task';
 import { User } from '../models/family';
 import TodayTasksList from '../components/dashboard/TodayTasksList';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { AlertCircle, Loader2, CalendarClock } from 'lucide-react';
 
 export default function DashboardPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -74,6 +76,9 @@ export default function DashboardPage() {
     );
   }
 
+  // 🆕 HU-43: Verificar si debe mostrar banner de planificación
+  const shouldShowPlanningBanner = currentUser && !currentUser.weekly_planning_completed;
+
   // Contenido principal
   return (
     <div className="h-full bg-gray-50 overflow-auto">
@@ -90,6 +95,29 @@ export default function DashboardPage() {
             })}
           </p>
         </header>
+
+        {/* 🆕 HU-43: Banner de Planificación Pendiente (Inline) */}
+        {shouldShowPlanningBanner && (
+          <Alert className="mb-6 border-[#0A3D62] bg-blue-50">
+            <CalendarClock className="h-5 w-5 text-[#0A3D62]" />
+            <AlertTitle className="text-[#0A3D62] font-semibold">
+              📅 Weekly Planning Pending
+            </AlertTitle>
+            <AlertDescription className="flex items-center justify-between mt-2">
+              <p className="text-gray-700 flex-1">
+                Ready to organize your recurring tasks for this week? Start the planning process in the chat.
+              </p>
+              <Link href="/chat">
+                <Button 
+                  size="sm"
+                  className="bg-[#0A3D62] hover:bg-[#083049] text-white ml-4"
+                >
+                  Go to Chat
+                </Button>
+              </Link>
+            </AlertDescription>
+          </Alert>
+        )}
 
         <main>
           <TodayTasksList tasks={tasks} />

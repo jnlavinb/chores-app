@@ -18,6 +18,8 @@ class User(BaseModel):
     status: str
     onboarding_step: str
     created_at: datetime.datetime
+    weekly_planning_completed: Optional[bool] = False
+    last_planning_offer_date: Optional[datetime.date] = None
     model_config = ConfigDict(from_attributes=True)
 
 # --- Schemas de Tareas (Chore) ---
