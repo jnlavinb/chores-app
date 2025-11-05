@@ -42,8 +42,8 @@ def get_remaining_week_days() -> list[Dict[str, Any]]:
     else:
         # Lunes-Sábado: planificar para la semana ACTUAL - mostrar días restantes desde hoy
         for i in range(today_chile.weekday(), 7):
-        day_name = days_of_week[i]
-        remaining_days.append({"label": day_name, "value": str(i)})
+            day_name = days_of_week[i]
+            remaining_days.append({"label": day_name, "value": str(i)})
     
     return remaining_days
 
