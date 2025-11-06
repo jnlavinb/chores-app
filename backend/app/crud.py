@@ -331,10 +331,19 @@ def get_user_tasks_for_today(db: Session, user_id: int) -> List[models.Chore]:
         )
     ).all()
     
-    # 2. Crear un set de descripciones de instancias existentes para hoy (para evitar duplicados)
-    instance_descriptions_today = {task.description for task in unique_tasks}
+    # 2. Función auxiliar para normalizar descripciones
+    def normalize_chore_desc_local(desc: str) -> str:
+        """Normaliza descripción removiendo artículos comunes"""
+        normalized = desc.lower().strip()
+        articles = ['el ', 'la ', 'los ', 'las ', 'un ', 'una ', 'unos ', 'unas ']
+        for article in articles:
+            normalized = normalized.replace(article, ' ')
+        return ' '.join(normalized.split()).strip()
     
-    # 3. Obtener tareas recurrentes del usuario (asignadas O sin asignar)
+    # 3. Crear un set de descripciones normalizadas de instancias existentes para hoy (para evitar duplicados)
+    instance_descriptions_today = {normalize_chore_desc_local(task.description) for task in unique_tasks}
+    
+    # 4. Obtener tareas recurrentes del usuario (asignadas O sin asignar)
     recurrent_tasks = db.query(models.Chore).filter(
         models.Chore.family_id == user.family_id,
         models.Chore.is_recurrent == True,
@@ -344,13 +353,13 @@ def get_user_tasks_for_today(db: Session, user_id: int) -> List[models.Chore]:
         )
     ).all()
     
-    # 4. Filtrar tareas recurrentes que corresponden al día de hoy
-    # PERO solo incluir si NO hay ya una instancia para hoy con la misma descripción
+    # 5. Filtrar tareas recurrentes que corresponden al día de hoy
+    # PERO solo incluir si NO hay ya una instancia para hoy con la misma descripción normalizada
     recurrent_tasks_today = [
         task for task in recurrent_tasks 
         if task.recurrence_days 
         and today_weekday in task.recurrence_days
-        and task.description not in instance_descriptions_today  # Evitar duplicar si hay instancia
+        and normalize_chore_desc_local(task.description) not in instance_descriptions_today  # Evitar duplicar si hay instancia
     ]
     
     # 5. Combinar ambas listas

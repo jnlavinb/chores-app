@@ -496,7 +496,8 @@ async def _handle_postpone_confirmation(db: Session, user: models.User, message:
             return schemas.ChatResponse(response="No pude eliminar la tarea. Inténtalo de nuevo.")
     
     if "sí" in normalized_msg or "si" in normalized_msg:
-        tomorrow = date.today() + timedelta(days=1)
+        from app.date_utils import get_chile_date
+        tomorrow = get_chile_date() + timedelta(days=1)
         crud.update_chore(db, chore_id=chore_id, chore_update=schemas.ChoreUpdate(due_date=tomorrow))
         crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
         return schemas.ChatResponse(response="¡Hecho! La he movido para mañana.")
