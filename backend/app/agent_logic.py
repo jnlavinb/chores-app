@@ -20,6 +20,20 @@ GENERIC_COMPLETE_REPLY = "¡Fantástico! Ya lo he marcado como hecho."
 def normalize_text(text: str) -> str:
     return ''.join(c for c in unicodedata.normalize('NFD', text) if unicodedata.category(c) != 'Mn').lower()
 
+def normalize_chore_description(description: str) -> str:
+    """
+    Normaliza una descripción de tarea para comparación, removiendo artículos comunes.
+    Ejemplo: "limpiar el baño" -> "limpiar baño"
+    """
+    normalized = normalize_text(description)
+    # Remover artículos comunes al inicio o en medio
+    articles = ['el ', 'la ', 'los ', 'las ', 'un ', 'una ', 'unos ', 'unas ']
+    for article in articles:
+        normalized = normalized.replace(article, ' ')
+    # Remover espacios múltiples
+    normalized = ' '.join(normalized.split())
+    return normalized.strip()
+
 def get_remaining_week_days() -> list[Dict[str, Any]]:
     """
     Obtiene los días disponibles para planificar.
@@ -168,11 +182,74 @@ async def _handle_help_intent(db: Session, user: models.User, message: str) -> O
     return None
 
 async def _handle_chore_query_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
-    if any(k in normalize_text(message) for k in ["que tareas hay", "que queda", "que falta", "pendientes"]):
-        pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
-        if not pending_chores:
+    # Remover signos de puntuación y acentos para matching más robusto
+    # Primero normalizar para remover acentos, luego limpiar puntuación
+    cleaned_message = message.strip()
+    normalized = normalize_text(cleaned_message)
+    # Remover signos de puntuación después de normalizar (incluyendo ¿ y ¡)
+    normalized = re.sub(r'[¿?!¡.,;:]', '', normalized)
+    
+    # Verificar primero si es una query de tareas (debe ejecutarse antes que add_chore)
+    # El mensaje debe empezar con patrones de query explícitos
+    is_query = normalized.startswith("que tareas") or \
+               normalized.startswith("que queda") or \
+               normalized.startswith("que falta") or \
+               normalized == "tareas pendientes" or \
+               normalized.startswith("tareas pendientes")
+    
+    if is_query:
+        from app.date_utils import get_chile_date
+        from datetime import date
+        
+        # Detectar si la pregunta es específicamente sobre "hoy"
+        is_today_query = "hoy" in normalized or "para hoy" in normalized
+        
+        if is_today_query:
+            # Si pregunta por tareas de hoy, usar get_user_tasks_for_today que ya tiene deduplicación
+            # y solo devuelve tareas de hoy
+            all_pending_chores = crud.get_user_tasks_for_today(db, user_id=user.id)
+            all_pending_chores = [c for c in all_pending_chores if c.status == "pending"]
+        else:
+            # Si pregunta por todas las tareas, usar get_chores_by_family
+            all_pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+            
+            # Deduplicar por descripción normalizada para evitar mostrar la misma tarea múltiples veces
+            # Priorizar: 1) instancia de hoy, 2) otras instancias (más próximas primero), 3) template recurrente
+            today_chile = get_chile_date()
+            chore_dict = {}  # key: normalized_description, value: chore
+            
+            for chore in all_pending_chores:
+                # Normalizar descripción para detectar variaciones como "limpiar baño" vs "limpiar el baño"
+                normalized_desc = normalize_chore_description(chore.description)
+                
+                if normalized_desc not in chore_dict:
+                    # Primera vez que vemos esta descripción normalizada
+                    chore_dict[normalized_desc] = chore
+                else:
+                    current = chore_dict[normalized_desc]
+                    # Priorizar instancia de hoy sobre todo
+                    if chore.due_date == today_chile and current.due_date != today_chile:
+                        chore_dict[normalized_desc] = chore
+                    elif current.due_date == today_chile and chore.due_date != today_chile:
+                        # Mantener la de hoy
+                        pass
+                    # Priorizar instancia (con due_date) sobre template (sin due_date)
+                    elif chore.due_date is not None and current.due_date is None:
+                        chore_dict[normalized_desc] = chore
+                    elif chore.due_date is not None and current.due_date is not None:
+                        # Ambas son instancias: priorizar la más próxima (menor fecha)
+                        if chore.due_date < current.due_date:
+                            chore_dict[normalized_desc] = chore
+                    # Si tienen la misma fecha, mantener la primera (evita duplicados exactos)
+                    elif chore.due_date == current.due_date:
+                        pass
+            
+            all_pending_chores = list(chore_dict.values())
+        
+        if not all_pending_chores:
             return schemas.ChatResponse(response=NO_PENDING_CHORES_REPLY)
-        chore_list = "\n".join([f"- {c.description}" for c in pending_chores])
+        
+        chore_list = "\n".join([f"- {c.description}" for c in all_pending_chores])
         return schemas.ChatResponse(response=f"Claro, estas son las tareas pendientes:\n{chore_list}")
     return None
 
@@ -192,7 +269,142 @@ async def _handle_invitation_intent(db: Session, user: models.User, message: str
         return schemas.ChatResponse(response=f"¡Claro! ¿Cuál es el correo electrónico de {member_name}?")
     return None
 
+async def _handle_delete_chore_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
+    """Maneja intenciones de eliminar/quitar tareas."""
+    normalized = normalize_text(message)
+    # Patrones específicos para eliminar tareas: "eliminar tarea X", "quitar tarea X", "borrar X", "eliminar X"
+    # Debe ser más específico para evitar conflictos con "posponer"
+    delete_patterns = [
+        "eliminar tarea",
+        "quitar tarea", 
+        "borrar tarea",
+        "sacar tarea",
+        "elimina tarea",
+        "quita tarea"
+    ]
+    
+    # Verificar si el mensaje contiene patrones específicos de eliminar
+    has_delete_pattern = any(pattern in normalized for pattern in delete_patterns)
+    
+    # También verificar si empieza con "eliminar", "elimina", "quitar", "quita", "borrar", "sacar" seguido de algo
+    # (pero no "para mañana" o "mañana")
+    delete_starters = ["eliminar", "elimina", "quitar", "quita", "borrar", "sacar"]
+    starts_with_delete = any(normalized.startswith(starter) for starter in delete_starters)
+    is_not_postpone = "mañana" not in normalized and "para mañana" not in normalized and "posponer" not in normalized
+    
+    # Verificar si el mensaje contiene palabras clave de eliminar
+    if has_delete_pattern or (starts_with_delete and is_not_postpone):
+        # Buscar tareas pendientes para identificar cuál quiere eliminar
+        pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+        
+        if not pending_chores:
+            return schemas.ChatResponse(response="No tienes tareas pendientes para eliminar.")
+        
+        # Usar LLM para identificar qué tarea quiere eliminar
+        chore_descriptions = [c.description for c in pending_chores]
+        prompt = f"""
+Tu única tarea es identificar si el usuario quiere ELIMINAR/BORRAR/QUITAR una tarea existente de la lista.
+El mensaje del usuario es: "{message}"
+
+La lista de tareas pendientes es:
+{chr(10).join([f"- {desc}" for desc in chore_descriptions])}
+
+IMPORTANTE:
+- Si el mensaje contiene palabras como "eliminar", "elimina", "quitar", "quita", "borrar", "sacar" Y menciona una tarea de la lista (o parte de ella), entonces el usuario quiere ELIMINAR esa tarea.
+- El usuario puede mencionar solo parte de la descripción de la tarea. Por ejemplo, si dice "elimina recoger leña" y hay una tarea "Recoger leña para la chimenea", debes devolver "Recoger leña para la chimenea".
+- Si el mensaje menciona una tarea que NO existe en la lista (por ejemplo, "eliminar tarea barrer el ciberespacio" cuando no hay ninguna tarea similar), devuelve {{"delete_chore": null}}.
+- NO confundas "eliminar" con "añadir", "crear", "posponer" o "mover".
+- NO elijas una tarea diferente si no encuentras una coincidencia clara. Si no hay coincidencia, devuelve {{"delete_chore": null}}.
+
+Si identificas que el usuario quiere eliminar una tarea Y esa tarea existe en la lista (o una muy similar), devuelve un objeto JSON con la clave "delete_chore" y el valor de la descripción EXACTA de la tarea de la lista que mejor coincida (debe ser una descripción exacta de la lista).
+Si no está claro, no corresponde a ninguna tarea, o la tarea mencionada no existe, devuelve un JSON con "delete_chore": null.
+
+Ejemplo de respuesta si quiere eliminar y la tarea existe: {{"delete_chore": "Sacar la basura"}}
+Ejemplo de respuesta si NO quiere eliminar o la tarea no existe: {{"delete_chore": null}}
+        """
+        
+        try:
+            response_text = await llm_service.get_raw_text_response(prompt)
+            json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
+            if json_match:
+                data = json.loads(json_match.group(0))
+                chore_to_delete = data.get("delete_chore")
+                
+                if chore_to_delete:
+                    # Normalizar descripciones para encontrar coincidencias
+                    def normalize_desc(desc: str) -> str:
+                        normalized_desc = desc.lower().strip()
+                        articles = ['el ', 'la ', 'los ', 'las ', 'un ', 'una ', 'unos ', 'unas ']
+                        for article in articles:
+                            normalized_desc = normalized_desc.replace(article, ' ')
+                        return ' '.join(normalized_desc.split()).strip()
+                    
+                    normalized_delete = normalize_desc(chore_to_delete)
+                    
+                    # Buscar todas las tareas que coincidan (puede haber múltiples instancias)
+                    matching_chores = [
+                        c for c in pending_chores 
+                        if normalize_desc(c.description) == normalized_delete
+                    ]
+                    
+                    if matching_chores:
+                        # Si hay múltiples, eliminar TODAS las instancias pendientes (no el template recurrente si existe)
+                        from app.date_utils import get_chile_date
+                        today_chile = get_chile_date()
+                        
+                        # Separar: templates recurrentes, instancias de hoy, instancias futuras, instancias sin fecha
+                        template_recurrent = [c for c in matching_chores if c.is_recurrent == True and c.status == "pending"]
+                        today_instances = [c for c in matching_chores if c.is_recurrent == False and c.due_date == today_chile]
+                        future_instances = [c for c in matching_chores if c.is_recurrent == False and c.due_date and c.due_date > today_chile]
+                        no_date_instances = [c for c in matching_chores if c.is_recurrent == False and c.due_date is None]
+                        
+                        deleted_count = 0
+                        
+                        # Eliminar TODAS las instancias y templates pendientes
+                        # 1. Eliminar instancias sin fecha (no deberían existir, pero las eliminamos)
+                        for chore in no_date_instances:
+                            if crud.delete_chore(db, chore.id, user.family_id):
+                                deleted_count += 1
+                        
+                        # 2. Eliminar instancias de hoy
+                        for chore in today_instances:
+                            if crud.delete_chore(db, chore.id, user.family_id):
+                                deleted_count += 1
+                        
+                        # 3. Eliminar todas las instancias futuras
+                        for chore in future_instances:
+                            if crud.delete_chore(db, chore.id, user.family_id):
+                                deleted_count += 1
+                        
+                        # 4. Eliminar template recurrente pendiente (si existe)
+                        for chore in template_recurrent:
+                            if crud.delete_chore(db, chore.id, user.family_id):
+                                deleted_count += 1
+                        
+                        if deleted_count > 0:
+                            if deleted_count == 1:
+                                return schemas.ChatResponse(response=f"¡Listo! He eliminado '{chore_to_delete}'.")
+                            else:
+                                return schemas.ChatResponse(response=f"¡Listo! He eliminado {deleted_count} instancias de '{chore_to_delete}'.")
+                        else:
+                            return schemas.ChatResponse(response=f"No pude eliminar la tarea '{chore_to_delete}'. Verifica que exista y esté pendiente.")
+                    else:
+                        return schemas.ChatResponse(response=f"No encontré ninguna tarea llamada '{chore_to_delete}' para eliminar.")
+                else:
+                    # El LLM no identificó una tarea para eliminar (probablemente la tarea no existe)
+                    return schemas.ChatResponse(response="No encontré la tarea que mencionaste para eliminar. Verifica que exista en la lista de tareas pendientes.")
+            else:
+                # No se pudo parsear el JSON del LLM
+                return schemas.ChatResponse(response="No pude procesar tu solicitud de eliminación. Inténtalo de nuevo.")
+        except (json.JSONDecodeError, Exception) as e:
+            print(f"Error en eliminar tarea: {e}")
+            # En caso de error, devolver un mensaje de error apropiado
+            return schemas.ChatResponse(response="Hubo un error inesperado al intentar eliminar la tarea. Por favor, inténtalo de nuevo.")
+    
+    return None
+
 async def _handle_removal_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
+    """Maneja intenciones de eliminar miembros de la familia."""
     match = re.search(r'\b(elimina|saca|quita)\s+a\s+([a-zA-Z\s]{2,30})', normalize_text(message))
     if match:
         member_name = match.group(2).strip().title()
@@ -206,12 +418,51 @@ async def _handle_removal_intent(db: Session, user: models.User, message: str) -
     return None
 
 async def _handle_completion_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
-    if any(keyword in normalize_text(message) for keyword in ["listo", "termine", "ya", "hecho", "completado"]):
+    normalized = normalize_text(message)
+    # Reconocer patrones como "completar tarea X", "marcar X como completada", "terminé X", etc.
+    # Patrones específicos que indican completar
+    completion_patterns = [
+        "completar tarea",
+        "marcar como completada",
+        "marcar como completa",
+        "marcar tarea",
+        "marcar",
+        "terminé",
+        "termine",
+        "terminado",
+        "completado",
+        "listo",
+        "hecho",
+        "ya terminé",
+        "ya termine",
+        "ya está hecho",
+        "ya esta hecho"
+    ]
+    
+    # Verificar si el mensaje contiene algún patrón de completar
+    # También verificar si empieza con palabras de completar
+    completion_starters = ["terminé", "termine", "completar", "completado", "marcar", "listo", "hecho"]
+    starts_with_completion = any(normalized.startswith(starter) for starter in completion_starters)
+    has_completion_pattern = any(pattern in normalized for pattern in completion_patterns)
+    
+    # Verificar si contiene "marcar" seguido de "como completada" o "como completa"
+    # Esto captura "marcar tarea X como completada"
+    has_marcar_como_completada = "marcar" in normalized and ("como completada" in normalized or "como completa" in normalized)
+    
+    # Si el mensaje contiene patrones de completar, procesarlo
+    if has_completion_pattern or starts_with_completion or has_marcar_como_completada:
         response_text = await llm_service.complete_chore_with_llm(message, user, db)
         return schemas.ChatResponse(response=response_text)
+    
     return None
 
 async def _handle_postpone_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
+    # No procesar posponer si el mensaje contiene palabras de eliminación
+    normalized = normalize_text(message)
+    delete_keywords = ["eliminar", "elimina", "quitar", "quita", "borrar", "sacar"]
+    if any(keyword in normalized for keyword in delete_keywords):
+        return None  # Dejar que _handle_delete_chore_intent lo maneje
+    
     pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
     if pending_chores:
         chore_to_postpone_id = await llm_service.identify_chore_for_postponing(message, pending_chores)
@@ -226,7 +477,25 @@ async def _handle_postpone_confirmation(db: Session, user: models.User, message:
     if not chore_id:
         crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
         return schemas.ChatResponse(response="Disculpa, me he perdido. ¿Qué querías hacer?")
-    if "sí" in normalize_text(message) or "si" in normalize_text(message):
+    
+    normalized_msg = normalize_text(message)
+    
+    # Si el usuario dice "eliminala", "eliminar", "borrar", etc., eliminar la tarea en lugar de posponer
+    delete_keywords = ["eliminar", "elimina", "quitar", "borrar", "sacar", "eliminala", "quitala"]
+    if any(keyword in normalized_msg for keyword in delete_keywords):
+        # Obtener la tarea antes de eliminarla para mostrar el nombre
+        chore = crud.get_chore(db, chore_id)
+        chore_description = chore.description if chore else "la tarea"
+        
+        # Eliminar la tarea
+        if crud.delete_chore(db, chore_id, user.family_id):
+            crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
+            return schemas.ChatResponse(response=f"¡Listo! He eliminado '{chore_description}'.")
+        else:
+            crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
+            return schemas.ChatResponse(response="No pude eliminar la tarea. Inténtalo de nuevo.")
+    
+    if "sí" in normalized_msg or "si" in normalized_msg:
         tomorrow = date.today() + timedelta(days=1)
         crud.update_chore(db, chore_id=chore_id, chore_update=schemas.ChoreUpdate(due_date=tomorrow))
         crud.update_user_conversation_state(db, user.id, state=ConversationState.IDLE, context={})
@@ -415,18 +684,60 @@ async def _handle_awaiting_recurrence_day_selection(db: Session, user: models.Us
         return schemas.ChatResponse(response="No has seleccionado ningún día. He cancelado la creación de la tarea recurrente.")
 
 async def _handle_add_chore_intent(db: Session, user: models.User, message: str) -> Optional[schemas.ChatResponse]:
-    if not await llm_service._is_in_scope_intent(message):
-        return schemas.ChatResponse(response=OUT_OF_SCOPE_REPLY)
-    chore_details = await llm_service.process_user_message_for_chore(message)
-    if chore_details and chore_details.get("description"):
-        description = chore_details["description"]
-        context = {"chore_description": description}
-        crud.update_user_conversation_state(db, user.id, ConversationState.AWAITING_RECURRENCE_CONFIRMATION, context)
-        return schemas.ChatResponse(
-            response=f"Ok, voy a añadir '{description}'. ¿Es una tarea que se repite durante la semana?",
-            reply_options=schemas.ReplyOption(type="buttons", label="Confirmar recurrencia", payload={"options": [{"label": "Sí, es recurrente", "value": "yes"}, {"label": "No, es una vez", "value": "no"}]})
-        )
-    return schemas.ChatResponse(response="No estoy seguro de cómo ayudarte con eso. Intenta pedirme que 'añada una tarea'.")
+    # No procesar añadir si el mensaje contiene palabras de eliminación, posponer o completar
+    # PERO solo si están al inicio o forman parte de un patrón claro de acción, no si están en la descripción de la tarea
+    normalized = normalize_text(message)
+    
+    # Patrones específicos que indican que NO es añadir
+    # Verificar si el mensaje empieza con palabras de eliminación, posponer o completar
+    delete_starters = ["eliminar", "elimina", "quitar", "quita", "borrar", "sacar"]
+    postpone_starters = ["posponer", "pospon", "mover para mañana", "dejar para después"]
+    completion_starters = ["completar", "completado", "marcar como completada", "terminé", "terminado", "listo", "hecho"]
+    
+    # Verificar si el mensaje contiene patrones específicos de otras acciones (no solo palabras sueltas)
+    delete_patterns = ["eliminar tarea", "quitar tarea", "borrar tarea", "sacar tarea", "elimina tarea", "quita tarea"]
+    postpone_patterns = ["posponer", "mover para mañana", "dejar para después"]
+    completion_patterns = ["completar tarea", "marcar como completada", "marcar como completa", "terminé", "terminado", "listo", "hecho"]
+    
+    # Solo bloquear si:
+    # 1. El mensaje empieza con una palabra de acción (no añadir)
+    # 2. O contiene un patrón específico de acción (no añadir)
+    # Esto permite "añadir tarea sacar la basura" porque "sacar" está en la descripción, no al inicio
+    starts_with_other_action = (
+        any(normalized.startswith(starter) for starter in delete_starters) or
+        any(normalized.startswith(starter) for starter in postpone_starters) or
+        any(normalized.startswith(starter) for starter in completion_starters)
+    )
+    
+    has_other_action_pattern = (
+        any(pattern in normalized for pattern in delete_patterns) or
+        any(pattern in normalized for pattern in postpone_patterns) or
+        any(pattern in normalized for pattern in completion_patterns)
+    )
+    
+    # Verificar si el mensaje contiene "añadir" o "añade" o "agregar" o "agrega" o "crear" o "crea"
+    # IMPORTANTE: normalizar los keywords también para que coincidan con el mensaje normalizado
+    add_keywords = ["anadir", "anade", "agregar", "agrega", "crear", "crea", "recuerdame"]
+    has_add_keyword = any(keyword in normalized for keyword in add_keywords)
+    
+    # Si tiene palabras de añadir Y no empieza con otras acciones, procesar como añadir
+    # Si empieza con otras acciones o tiene patrones de otras acciones, no procesar como añadir
+    if has_add_keyword and not starts_with_other_action and not has_other_action_pattern:
+        if not await llm_service._is_in_scope_intent(message):
+            return schemas.ChatResponse(response=OUT_OF_SCOPE_REPLY)
+        chore_details = await llm_service.process_user_message_for_chore(message)
+        if chore_details and chore_details.get("description"):
+            description = chore_details["description"]
+            context = {"chore_description": description}
+            crud.update_user_conversation_state(db, user.id, ConversationState.AWAITING_RECURRENCE_CONFIRMATION, context)
+            return schemas.ChatResponse(
+                response=f"Ok, voy a añadir '{description}'. ¿Es una tarea que se repite durante la semana?",
+                reply_options=schemas.ReplyOption(type="buttons", label="Confirmar recurrencia", payload={"options": [{"label": "Sí, es recurrente", "value": "yes"}, {"label": "No, es una vez", "value": "no"}]})
+            )
+        return schemas.ChatResponse(response="No estoy seguro de cómo ayudarte con eso. Intenta pedirme que 'añada una tarea'.")
+    
+    # Si no tiene palabras de añadir, o tiene patrones de otras acciones, no procesar como añadir
+    return None
 
 async def _check_and_offer_weekly_planning(db: Session, user: models.User) -> Optional[schemas.ChatResponse]:
     """
@@ -510,6 +821,7 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> sch
         _handle_chore_query_intent, 
         _handle_member_query_intent, 
         _handle_invitation_intent,
+        _handle_delete_chore_intent,  # Manejar eliminación de tareas ANTES que miembros
         _handle_removal_intent, 
         _handle_completion_intent, 
         _handle_postpone_intent,
@@ -518,7 +830,12 @@ async def handle_idle_state(db: Session, user: models.User, message: str) -> sch
         response = await handler(db=db, user=user, message=message)
         if response:
             return response
-    return await _handle_add_chore_intent(db, user, message)
+    # Intentar añadir tarea como último recurso
+    add_response = await _handle_add_chore_intent(db, user, message)
+    if add_response:
+        return add_response
+    # Si ningún handler respondió, devolver respuesta genérica de fuera de alcance
+    return schemas.ChatResponse(response=OUT_OF_SCOPE_REPLY)
 
 # --- Enrutador de Estados (Principal) ---
 async def handle_chat_message(db: Session, user: models.User, message: str) -> schemas.ChatResponse:

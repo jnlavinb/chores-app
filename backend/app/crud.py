@@ -186,6 +186,15 @@ def update_chore(db: Session, chore_id: int, chore_update: schemas.ChoreUpdate):
         db.refresh(db_chore)
     return db_chore
 
+def delete_chore(db: Session, chore_id: int, family_id: int):
+    """Elimina una tarea si pertenece a la familia especificada."""
+    db_chore = get_chore(db, chore_id)
+    if db_chore and db_chore.family_id == family_id:
+        db.delete(db_chore)
+        db.commit()
+        return True
+    return False
+
 # --- Funciones de Conversación ---
 def update_user_conversation_state(db: Session, user_id: int, state: str, context: Optional[Dict[str, Any]] = None) -> Optional[models.User]:
     db_user = db.query(models.User).filter(models.User.id == user_id).first()
@@ -269,6 +278,8 @@ def create_chore_instances_for_week(db: Session, family_id: int, description: st
         # Si es domingo y planificamos para semana siguiente, todas las fechas son futuras
         # Si es otro día, solo crear para fechas >= hoy
         if chore_date >= today_chile:
+            # Verificar que no exista ya una instancia con esta descripción y fecha
+            # (independientemente de assignee_id para evitar duplicados)
             exists = db.query(models.Chore).filter(
                 models.Chore.family_id == family_id,
                 models.Chore.description == description,
@@ -285,6 +296,9 @@ def create_chore_instances_for_week(db: Session, family_id: int, description: st
                     is_recurrent=False
                 )
                 db.add(new_chore_instance)
+    
+    # Hacer flush antes del commit para detectar problemas de duplicación
+    db.flush()
     
     db.commit()
 
@@ -317,7 +331,10 @@ def get_user_tasks_for_today(db: Session, user_id: int) -> List[models.Chore]:
         )
     ).all()
     
-    # 2. Obtener tareas recurrentes del usuario (asignadas O sin asignar)
+    # 2. Crear un set de descripciones de instancias existentes para hoy (para evitar duplicados)
+    instance_descriptions_today = {task.description for task in unique_tasks}
+    
+    # 3. Obtener tareas recurrentes del usuario (asignadas O sin asignar)
     recurrent_tasks = db.query(models.Chore).filter(
         models.Chore.family_id == user.family_id,
         models.Chore.is_recurrent == True,
@@ -327,16 +344,46 @@ def get_user_tasks_for_today(db: Session, user_id: int) -> List[models.Chore]:
         )
     ).all()
     
-    # 3. Filtrar tareas recurrentes que corresponden al día de hoy
+    # 4. Filtrar tareas recurrentes que corresponden al día de hoy
+    # PERO solo incluir si NO hay ya una instancia para hoy con la misma descripción
     recurrent_tasks_today = [
         task for task in recurrent_tasks 
-        if task.recurrence_days and today_weekday in task.recurrence_days
+        if task.recurrence_days 
+        and today_weekday in task.recurrence_days
+        and task.description not in instance_descriptions_today  # Evitar duplicar si hay instancia
     ]
     
-    # 4. Combinar ambas listas
+    # 5. Combinar ambas listas
     all_tasks = unique_tasks + recurrent_tasks_today
     
-    # 5. Ordenar: primero pendientes, luego completadas; 
+    # 6. Deduplicar por descripción normalizada (por si acaso hay múltiples instancias con la misma descripción)
+    # Normalizar descripciones para detectar variaciones como "limpiar baño" vs "limpiar el baño"
+    def normalize_chore_desc(desc: str) -> str:
+        """Normaliza descripción removiendo artículos comunes"""
+        normalized = desc.lower().strip()
+        articles = ['el ', 'la ', 'los ', 'las ', 'un ', 'una ', 'unos ', 'unas ']
+        for article in articles:
+            normalized = normalized.replace(article, ' ')
+        return ' '.join(normalized.split()).strip()
+    
+    seen_normalized_descriptions = set()
+    deduplicated_tasks = []
+    for task in all_tasks:
+        normalized_desc = normalize_chore_desc(task.description)
+        if normalized_desc not in seen_normalized_descriptions:
+            seen_normalized_descriptions.add(normalized_desc)
+            deduplicated_tasks.append(task)
+        # Si ya existe, mantener solo si la actual es instancia de hoy y la existente no
+        else:
+            existing = next((t for t in deduplicated_tasks if normalize_chore_desc(t.description) == normalized_desc), None)
+            if existing:
+                if task.due_date == today_chile and existing.due_date != today_chile:
+                    # Reemplazar por la de hoy
+                    deduplicated_tasks.remove(existing)
+                    deduplicated_tasks.append(task)
+    all_tasks = deduplicated_tasks
+    
+    # 7. Ordenar: primero pendientes, luego completadas; 
     #    dentro de cada grupo por created_at DESC (más recientes primero)
     sorted_tasks = sorted(
         all_tasks,

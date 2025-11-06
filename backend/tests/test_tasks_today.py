@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from app import models
+from app.date_utils import get_chile_date
 
 def test_get_tasks_today_requires_authentication(db_session: Session):
     """
@@ -38,7 +39,7 @@ def test_get_tasks_today_returns_only_today_tasks(
     no de ayer ni de mañana.
     """
     user = authenticated_client.user
-    today = date.today()
+    today = get_chile_date()  # Usar la misma función que el endpoint
     yesterday = today - timedelta(days=1)
     tomorrow = today + timedelta(days=1)
     
@@ -93,7 +94,7 @@ def test_get_tasks_today_returns_only_user_tasks(
     no de otros usuarios.
     """
     user = authenticated_client.user
-    today = date.today()
+    today = get_chile_date()  # Usar la misma función que el endpoint
     
     # Crear otro usuario en la misma familia
     other_user = models.User(
@@ -148,7 +149,7 @@ def test_get_tasks_today_includes_recurrent_tasks(
     según recurrence_days.
     """
     user = authenticated_client.user
-    today = date.today()
+    today = get_chile_date()  # Usar la misma función que el endpoint
     today_weekday = today.weekday()  # 0=Lunes, ..., 6=Domingo
     
     # Crear tarea recurrente que toca hoy
@@ -192,7 +193,7 @@ def test_get_tasks_today_includes_completed_tasks(
     Verifica que el endpoint incluye tanto tareas pendientes como completadas.
     """
     user = authenticated_client.user
-    today = date.today()
+    today = get_chile_date()  # Usar la misma función que el endpoint
     
     # Crear tarea pendiente
     task_pending = models.Chore(
@@ -238,7 +239,7 @@ def test_get_tasks_today_orders_by_status_then_created_at(
     El orden dentro del mismo status no está garantizado cuando los timestamps son idénticos.
     """
     user = authenticated_client.user
-    today = date.today()
+    today = get_chile_date()  # Usar la misma función que el endpoint
     
     # Crear tareas con diferentes status
     task_completed = models.Chore(
