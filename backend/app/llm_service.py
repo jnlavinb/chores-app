@@ -98,7 +98,25 @@ async def _is_in_scope_intent(message: str) -> bool:
     return "IN_SCOPE" in response_text
 
 async def complete_chore_with_llm(message: str, user: models.User, db: Session) -> str:
-    pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+    from app.date_utils import get_chile_date
+    from datetime import date
+    
+    # Obtener TODAS las tareas pendientes (no solo las de hoy) para permitir completar cualquier tarea
+    # Esto incluye instancias y templates recurrentes
+    all_pending_chores = crud.get_chores_by_family(db, family_id=user.family_id, status="pending")
+    
+    # También obtener tareas de hoy para priorizarlas
+    today_pending_chores = crud.get_user_tasks_for_today(db, user_id=user.id)
+    today_pending_chores = [c for c in today_pending_chores if c.status == "pending"]
+    
+    # Combinar ambas listas, priorizando las de hoy, y deduplicar
+    # Primero agregar las de hoy, luego las demás que no estén ya incluidas
+    pending_chores = today_pending_chores.copy()
+    today_ids = {c.id for c in today_pending_chores}
+    for chore in all_pending_chores:
+        if chore.id not in today_ids:
+            pending_chores.append(chore)
+    
     if not pending_chores:
         return "No tienes tareas pendientes para completar."
 
@@ -106,10 +124,14 @@ async def complete_chore_with_llm(message: str, user: models.User, db: Session) 
     prompt = f"""
     El usuario dijo: "{message}".
     La lista de tareas pendientes es: {chore_descriptions}.
-    ¿El mensaje del usuario indica que completó una de estas tareas?
-    Si es así, devuelve un objeto JSON con la clave "completed_chore" y el valor de la descripción exacta de la tarea completada.
-    Si no está claro o no corresponde a ninguna tarea, devuelve un JSON con "completed_chore": null.
-    Ejemplo de respuesta: {{"completed_chore": "Sacar la basura"}}
+    
+    IMPORTANTE:
+    - Si el mensaje indica que el usuario completó una de estas tareas, devuelve un objeto JSON con la clave "completed_chore" y el valor de la descripción EXACTA de la tarea completada (debe ser una descripción exacta de la lista).
+    - El usuario puede mencionar solo parte de la descripción. Por ejemplo, si dice "terminé limpiar la basura" y hay una tarea "Limpiar la basura", debes devolver "Limpiar la basura".
+    - Si el mensaje NO indica que completó una tarea, o no menciona ninguna tarea de la lista, devuelve un JSON con "completed_chore": null.
+    
+    Ejemplo de respuesta si completó: {{"completed_chore": "Sacar la basura"}}
+    Ejemplo de respuesta si NO completó: {{"completed_chore": null}}
     """
     try:
         response_text = await get_raw_text_response(prompt)
@@ -119,10 +141,75 @@ async def complete_chore_with_llm(message: str, user: models.User, db: Session) 
             chore_to_complete = data.get("completed_chore")
 
             if chore_to_complete:
-                chore_obj = next((c for c in pending_chores if c.description == chore_to_complete), None)
+                # Normalizar descripciones para encontrar coincidencias incluso con variaciones
+                def normalize_desc(desc: str) -> str:
+                    normalized = desc.lower().strip()
+                    articles = ['el ', 'la ', 'los ', 'las ', 'un ', 'una ', 'unos ', 'unas ']
+                    for article in articles:
+                        normalized = normalized.replace(article, ' ')
+                    return ' '.join(normalized.split()).strip()
+                
+                normalized_complete = normalize_desc(chore_to_complete)
+                # Buscar la tarea que coincida (puede ser instancia o template recurrente)
+                chore_obj = next((c for c in pending_chores if normalize_desc(c.description) == normalized_complete), None)
                 if chore_obj:
-                    crud.update_chore_status(db, chore_id=chore_obj.id, status="completed")
-                    return f"¡Genial! Ya he marcado '{chore_obj.description}' como completada."
+                    # Si es una tarea recurrente (template), crear/marcar instancia para hoy
+                    if chore_obj.is_recurrent:
+                        today_chile = get_chile_date()
+                        # Buscar TODAS las instancias para hoy (puede haber múltiples con variaciones)
+                        # Usar descripción normalizada para encontrar todas las variaciones
+                        normalized_desc = normalize_desc(chore_obj.description)
+                        all_today_instances = db.query(models.Chore).filter(
+                            models.Chore.family_id == user.family_id,
+                            models.Chore.due_date == today_chile,
+                            models.Chore.is_recurrent == False
+                        ).all()
+                        
+                        # Filtrar por descripción normalizada
+                        matching_instances = [inst for inst in all_today_instances 
+                                            if normalize_desc(inst.description) == normalized_desc]
+                        
+                        if matching_instances:
+                            # Marcar TODAS las instancias de hoy como completadas
+                            for instance in matching_instances:
+                                crud.update_chore_status(db, chore_id=instance.id, status="completed")
+                        else:
+                            # Si no existe, crear instancia para hoy y marcarla como completada
+                            from app import schemas
+                            new_instance = crud.create_chore(
+                                db,
+                                schemas.ChoreCreate(
+                                    description=chore_obj.description,
+                                    due_date=today_chile
+                                ),
+                                user.family_id
+                            )
+                            crud.update_chore_status(db, chore_id=new_instance.id, status="completed")
+                        return f"¡Genial! Ya he marcado '{chore_obj.description}' como completada."
+                    else:
+                        # Si no es recurrente, buscar y completar TODAS las instancias con descripción similar
+                        today_chile = get_chile_date()
+                        normalized_desc = normalize_desc(chore_obj.description)
+                        
+                        # Buscar todas las tareas con la misma descripción normalizada en la familia
+                        all_similar = db.query(models.Chore).filter(
+                            models.Chore.family_id == user.family_id,
+                            models.Chore.is_recurrent == False,
+                            models.Chore.status == "pending"
+                        ).all()
+                        
+                        matching = [inst for inst in all_similar 
+                                   if normalize_desc(inst.description) == normalized_desc]
+                        
+                        # Completar TODAS las instancias similares
+                        if matching:
+                            for instance in matching:
+                                crud.update_chore_status(db, chore_id=instance.id, status="completed")
+                            return f"¡Genial! Ya he marcado '{chore_obj.description}' como completada."
+                        else:
+                            # Si no hay coincidencias (por si acaso), completar solo la encontrada
+                            crud.update_chore_status(db, chore_id=chore_obj.id, status="completed")
+                            return f"¡Genial! Ya he marcado '{chore_obj.description}' como completada."
 
     except (json.JSONDecodeError, IndexError) as e:
         print(f"Error en LLM (complete_chore): {e}")
@@ -179,9 +266,8 @@ async def identify_chore_for_postponing(message: str, pending_chores: List[model
     chore_list_for_prompt = "\n".join([f'- "{c.description}" (id: {c.id})' for c in pending_chores])
     
     prompt = f"""
-Tu única tarea es analizar si un mensaje de usuario contiene una intención de APLAZAMIENTO sobre una tarea existente.
+Tu única tarea es analizar si un mensaje de usuario contiene una intención de APLAZAMIENTO/POSPONER sobre una tarea existente.
 Debes ser extremadamente estricto. La intención debe ser explícitamente sobre no poder, no querer, o querer mover para más tarde una tarea.
-IGNORA categóricamente cualquier intención de CREAR o AÑADIR tareas, incluso si mencionan una tarea.
 
 Tareas Pendientes Existentes:
 {chore_list_for_prompt}
@@ -189,8 +275,11 @@ Tareas Pendientes Existentes:
 Analiza el siguiente mensaje del usuario:
 "{message}"
 
-Si el mensaje contiene palabras como "no puedo", "no haré", "dejaré para después", "posponer", "retrasar" Y se refiere a una de las tareas existentes, responde únicamente con un objeto JSON que contenga el ID de esa tarea. Ejemplo: {{"chore_id": 123}}.
-Si el mensaje contiene palabras como "añade", "crea", "agrega", "recuérdame", o si no se refiere a ninguna tarea existente, o si la intención no es claramente de aplazamiento, RESPONDE OBLIGATORIAMENTE con un JSON vacío: {{}}.
+IMPORTANTE:
+- Si el mensaje contiene palabras como "eliminar", "quitar", "borrar", "sacar", "elimina", "quita" -> NO es aplazamiento, devuelve {{}}.
+- Si el mensaje contiene palabras como "no puedo", "no haré", "dejaré para después", "posponer", "retrasar", "mover para mañana" Y se refiere a una de las tareas existentes, responde únicamente con un objeto JSON que contenga el ID de esa tarea. Ejemplo: {{"chore_id": 123}}.
+- Si el mensaje contiene palabras como "añade", "crea", "agrega", "recuérdame" -> NO es aplazamiento, devuelve {{}}.
+- Si no se refiere a ninguna tarea existente, o si la intención no es claramente de aplazamiento, RESPONDE OBLIGATORIAMENTE con un JSON vacío: {{}}.
 """
 
     try:
