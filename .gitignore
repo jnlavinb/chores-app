@@ -31,3 +31,5 @@ context.txt
 
 #testing
 coverage/
+# Local cookie jars from manual API testing
+cookies.txt

@@ -1,163 +1,119 @@
-# Shared Tasks Manager (House Chores) 🚀
+# Chores App: an AI assistant for shared household chores
 
-An intelligent assistant to organize household chores, reduce conflict, and bring harmony back to your home.
+A web app that helps families and roommates split household chores through a conversational assistant, with a dashboard that shows each person what they need to do today.
 
-## Project Vision
-
-This project is a smart web-based platform that helps families and roommates manage household chores collaboratively. The long-term vision is to create an "AI Chore Coach" that offers proactive advice and adapts to each household's unique lifestyle to improve routines and family dynamics.
+I built it as a side project to get hands-on with full-stack development and LLM-based products, working with AI coding assistants as part of the workflow and running it like a real product: user stories, technical tickets, pull requests and tests.
 
 ---
 
-## 🛠️ Architecture & Tech Stack
+## What it does
 
-This project is built as a **modular monolith** within a **monorepo**, clearly separating frontend and backend responsibilities. It uses an Nginx reverse proxy to manage traffic.
-
-* **Frontend**: Next.js (React & TypeScript)
-* **Backend**: FastAPI (Python)
-* **Database**: PostgreSQL
-* **Migrations**: Alembic (Python)
-* **Development Environment**: Docker & Docker Compose
-* **Reverse Proxy**: Nginx
-* **AI / Logic**: Custom layered architecture powered by **Anthropic's Claude 3 Haiku**
+- **Conversational onboarding:** a new household sets up its members and chores by chatting with the assistant instead of filling out forms.
+- **Weekly planning:** the assistant proposes and adjusts a weekly plan of chores, including recurring ones.
+- **"My tasks today" dashboard:** each member sees and checks off their tasks for the day.
+- **Household invitations:** members are invited by email.
 
 ---
 
-## 🧠 Conversational Logic Architecture
+## Product decision: an LLM only when it's worth it
 
-This project utilizes a layered conversational architecture to ensure efficiency, control costs, and provide a responsive user experience. Instead of calling an advanced LLM for every user message, requests are processed through a multi-step routing system.
-
-The flow of a user's message is as follows:
+Calling an advanced LLM for every message is slow and expensive. Messages go through a layered router, and only the ones that truly need reasoning reach the model:
 
 ```mermaid
 graph TD
     A[User sends message] --> B{Layer 1: Is it a simple command?};
-    B -- Yes --> C[Execute Rule-Based Action];
+    B -- Yes --> C[Execute rule-based action];
     B -- No --> D{Layer 2: Is it a DB query?};
-    D -- Yes --> E[Query Database Directly];
-    D -- No --> F[Intent Classifier Engine];
-    F --> G{Is intent IN_SCOPE?};
-    G -- No (OUT_OF_SCOPE) --> H[Return Pre-defined Response];
-    G -- Yes --> I[Layer 3: Call Advanced LLM];
-    I --> J[Process LLM response & update DB];
-    C --> K[Format Response];
+    D -- Yes --> E[Query database directly];
+    D -- No --> F[Intent classifier];
+    F --> G{Is intent in scope?};
+    G -- No --> H[Return predefined response];
+    G -- Yes --> I[Layer 3: Call the LLM];
+    I --> J[Process response and update DB];
+    C --> K[Format response];
     E --> K;
     H --> Z[End];
     J --> K;
-    K --> L[Send Response to User];
+    K --> L[Send response to user];
 ```
+
+Simple commands and data lookups are answered instantly at no model cost. A fast, cheap model classifies intent, and the LLM (Claude 3 Haiku) handles only in-scope requests that need it.
+
 ---
 
-## 🎨 Sistema de Diseño y Flujo de Trabajo
+## How it was built
 
-Este proyecto utiliza **Tailwind CSS** para los estilos y **Shadcn/ui** como nuestra librería de componentes base. Esto nos permite construir una interfaz de usuario consistente y de alta calidad de manera eficiente.
+- **Product process:** work was planned as user stories (`HU-xx`) and technical tickets (`HT-xx`) with acceptance criteria, and shipped through 38 merged pull requests. `issues-export.json` holds the backlog.
+- **Code-first design:** UI built directly with Tailwind CSS and shadcn/ui, iterating on working software instead of high-fidelity mockups.
+- **Tests:** backend unit and integration tests with pytest (auth, chat, planning, onboarding, members, email) and frontend component tests with Jest and React Testing Library.
 
-### Flujo de Trabajo (Diseño a Código)
+---
 
-Para mantener la agilidad durante el desarrollo del MVP, seguimos un enfoque **"directo al código" (code-first)**.
+## Tech stack
 
-1.  **Construcción Directa**: En lugar de crear mockups de alta fidelidad en herramientas como Figma, construimos nuevas interfaces y características directamente en el código utilizando los componentes pre-existentes de `shadcn/ui` y los nuestros personalizados que se encuentran en `frontend/app/components/ui/`.
-2.  **Revisión en el Navegador**: El refinamiento visual y de UX se realiza directamente en el navegador durante el desarrollo y las revisiones de Pull Requests.
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js (React, TypeScript), Tailwind CSS, shadcn/ui, Zustand |
+| Backend | FastAPI (Python), SQLAlchemy, Alembic |
+| Database | PostgreSQL |
+| AI | Anthropic API (Claude 3 Haiku) |
+| Email | Resend |
+| Infrastructure | Docker Compose, Nginx reverse proxy |
 
-Este enfoque nos permite iterar rápidamente, asegurando que la funcionalidad y la experiencia de usuario evolucionen juntas.
+---
 
-## 🖥️ Getting Started (Local Development)
+## Running it locally
 
-Follow these steps to set up the complete development environment on your local machine.
+**Prerequisites:** Docker and Docker Compose.
 
-### Prerequisites
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/jnlavinb/chores-app
+   cd chores-app
+   ```
 
-* Docker installed and running.
-* Docker Compose (usually included with Docker Desktop).
+2. Create a `.env` file in the project root:
+   ```env
+   POSTGRES_USER=user
+   POSTGRES_PASSWORD=password
+   POSTGRES_DB=mydatabase
+   DATABASE_URL=postgresql://user:password@db:5432/mydatabase
 
-### Installation Steps
+   ANTHROPIC_API_KEY=your_anthropic_key
+   RESEND_API_KEY=your_resend_key
+   SENDER_EMAIL=you@example.com
 
-1.  **Clone the repository:**
-    ```bash
-    git clone [https://github.com/naftalanga/chores-app](https://github.com/naftalanga/chores-app)
-    cd chores-app
-    ```
+   NEXT_PUBLIC_API_URL=/api
+   ```
 
-2.  **Create the environment variables file:**
-    Create a file named `.env` in the project root. This file is used by `docker-compose.yml` to configure the services.
+3. Start the services:
+   ```bash
+   docker compose up --build
+   ```
+   Pending database migrations run automatically when the backend starts.
 
-    ```env
-    # PostgreSQL Credentials
-    POSTGRES_USER=user
-    POSTGRES_PASSWORD=password
-    POSTGRES_DB=mydatabase
+4. Open **http://localhost**. Nginx routes traffic to the frontend and the backend.
 
-    # Backend Configuration
-    DATABASE_URL=postgresql://user:password@db:5432/mydatabase
+### Database migrations
 
-    ANTHROPIC_API_KEY="TBD"
-
-    # Frontend Configuration for Reverse Proxy
-    NEXT_PUBLIC_API_URL=/api
-    ```
-
-3.  **Launch the containers:**
-    From the project root, run the following command. The first time may take a few minutes while the Docker images are being built.
-    ```bash
-    sudo docker-compose up --build
-    ```
-    The backend service will automatically run any pending database migrations on startup.
-
-### Ready!
-
-Once the services are running, you can access the entire application at a single address:
-
-* 🌐 **Application URL:** `http://localhost`
-
-The Nginx reverse proxy will automatically route traffic to the appropriate frontend or backend service.
-
-
-
-### Generating Database Migrations
-
-After making changes to your SQLAlchemy models in `backend/app/models.py`, you need to generate a new migration script.
-
-1.  Make sure your containers are running (`sudo docker-compose up`).
-2.  In a new terminal, run the following command to generate the migration script:
-    ```bash
-    # Replace 'chore-app-backend-1' with your actual backend container name if it's different
-    sudo docker exec -it chore-app_backend_1 alembic revision --autogenerate -m "Your descriptive migration message"
-    ```
-3.  The new migration script will be created in `backend/alembic/versions/`. When you restart the containers, this migration will be applied automatically.
+After changing the models in `backend/app/models.py`, generate a migration with the containers running:
 
 ```bash
-  Important Note: This project uses Alembic to manage database migrations.
-  After pulling new changes with git pull, there may be new migration files.
-  The docker-compose up --build command automatically runs any pending migrations when the backend service starts.
-  Make sure to use it to keep your database schema in sync.
+docker compose exec backend alembic revision --autogenerate -m "describe your change"
+```
+
+### Tests
+
+```bash
+# Backend
+docker compose exec backend pytest
+
+# Frontend
+cd frontend && npm test
 ```
 
 ---
 
-## 🧪 Testing
+## Status
 
-This project includes automated tests for both the frontend and backend to ensure code quality and prevent regressions.
-
-### Backend Testing
-
-The backend uses `pytest` for unit and integration testing.
-
-1.  Make sure your Docker containers are running.
-2.  Run all backend tests by executing the following command in your terminal:
-    ```bash
-    # Replace 'chore-app_backend_1' with your actual container name if it differs
-    sudo docker exec -it chore-app_backend_1 pytest
-    ```
-
-### Frontend Testing
-
-The frontend uses `Jest` and `React Testing Library` for component testing.
-
-1.  Navigate to the frontend directory:
-    ```bash
-    cd frontend
-    ```
-2.  Run the tests in interactive "watch mode":
-    ```bash
-    npm test
-    ```
-
+MVP built as a personal project. Not deployed to production.
